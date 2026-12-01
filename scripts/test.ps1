@@ -83,7 +83,7 @@ Invoke-Test 'app-resources' {
 
 # The app's buttons, tray, single instance and start with the game.
 Invoke-Test 'app-behaviour' {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'testsppehaviour.ps1') `
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'tests\app\behaviour.ps1') `
         -Out (Join-Path $output 'app-behaviour')
 }
 
