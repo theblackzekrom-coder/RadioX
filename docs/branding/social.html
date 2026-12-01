@@ -1,14 +1,17 @@
 <!doctype html>
-<!-- Source of social.png (1280x640), the repository's social preview image. -->
+<!-- Source of social.png (1280x640), the repository social preview. -->
 <meta charset="utf-8">
 <style>
-  html, body { margin: 0; width: 1280px; height: 640px; background: #0a0a0a; color: #fff;
-    font-family: 'Segoe UI', Inter, Arial, sans-serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; }
-  img { width: 760px; }
-  p { margin: 0; font-size: 34px; }
-  small { font-size: 22px; color: #a0a0a0; }
+html,body{margin:0;width:1280px;height:640px;overflow:hidden;font-family:'Segoe UI',Inter,Arial,sans-serif;color:#fff}
+body{background:#10071c;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.band{position:absolute;left:-100px;width:1480px;transform:skewY(-6deg)}
+img{width:980px;position:relative}
+p{margin:6px 0 0;font-size:40px;font-weight:700;font-style:italic;position:relative}
+small{margin-top:16px;font-size:22px;color:#d9c8ea;position:relative}
 </style>
-<img src="logo.svg" alt="">
+<div class="band" style="top:548px;height:34px;background:#ff0f7b"></div>
+<div class="band" style="top:590px;height:34px;background:#ff7a1a"></div>
+<div class="band" style="top:632px;height:80px;background:#ffc31f"></div>
+<img src="logo-flat.svg" alt="">
 <p>Any music app on the Forza Horizon radio</p>
-<small>Unofficial fork of matkhl/FH6-Spotify-Radio · single-player only</small>
+<small>Unofficial fork of matkhl/FH6-Spotify-Radio &middot; single-player only</small>

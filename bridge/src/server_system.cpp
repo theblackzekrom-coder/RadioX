@@ -36,7 +36,7 @@ form{width:min(320px,100%);display:flex;flex-direction:column;gap:14px;text-alig
 h1{font-size:18px;margin:0}p{margin:0;color:#a0a0a0;font-size:13px}
 input,button{font:inherit;border-radius:10px;border:1px solid #282828;padding:14px}
 input{background:#1a1a1a;color:#fff;text-align:center;font-size:28px;letter-spacing:.3em}
-button{background:#22d3ee;color:#000;font-weight:700}
+button{background:#ff2a7f;color:#000;font-weight:700}
 #message{color:#e74c3c;min-height:1.2em}
 </style></head><body>
 <form id="login">
