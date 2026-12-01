@@ -2,6 +2,38 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## [1.0.0-rc2] - 2026-12-01
+
+Second release candidate. Please report problems with a debug bundle.
+
+### Added
+
+- **RadioX Companion**, a native Windows app (`radiox\app\RadioX.exe`) with a
+  tray icon, optional start with the game or with Windows, and every setting used
+  while playing.
+- **Now Playing HUD** drawn over the game, left of the speedometer.
+- **Auto** mode for Any app: follows Windows media sessions, with favourites.
+- Live state for clients (`/api/live`, `/api/artwork`) and HUD settings
+  (`/api/hud`).
+
+### Changed
+
+- **Any app** (in Auto) is the default source on a new install.
+- Spotify is shown as **Spotify Connect**.
+- Building needs a Rust toolchain.
+
+### Removed
+
+- The separate **Tidal** and **YouTube Music** sources. A selected one becomes
+  Any app pinned to its program, keeping its volume and media session.
+
+### Known limitations
+
+- The HUD cannot show over exclusive full screen. Whether Data Out reports photo
+  mode and the map as "not driving" is unverified.
+- Auto matches media sessions to programs by name; an unusual player may need to
+  be pinned.
+
 ## [1.0.0-rc1] - 2026-12-01
 
 First release candidate of **RadioX**, a fork of matkhl/FH6-Spotify-Radio.

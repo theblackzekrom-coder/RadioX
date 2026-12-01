@@ -14,7 +14,12 @@ address**, browser bookmarks and tabs.
 | 6 | Skip settings panel | PC browser | Controller mode and bindings |
 | 7 | Dashboard on a phone | Phone screenshot, portrait | Crop the address bar |
 | 8 | Safety and access panel | PC browser, **LAN access off** | Version and export button |
-| 9 | Optional: ReShade overlay with BassShake and outlined mirrors | Driver camera | Only if screen shake is tested |
+| 9 | Companion app, Now page, a track playing | Windows | Use a title you are happy to show |
+| 10 | Companion app, Car page while driving | Windows | Meters moving |
+| 11 | Companion app tray menu | Windows taskbar | Crop other tray icons |
+| 12 | Now Playing HUD beside the speedometer | Chase camera, driving | No personal notifications on screen |
+| 13 | HUD settings in the app or dashboard | PC | |
+| 14 | Optional: ReShade overlay with BassShake and outlined mirrors | Driver camera | Only if screen shake is tested |
 
 Optional video (20–30 s): one bass-heavy song, interior then chase camera, then a
 skip with the controller. Check the music's copyright before uploading audio.

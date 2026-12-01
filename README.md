@@ -26,8 +26,9 @@ the equalizer and the web dashboard.
 
 | Area | Added |
 | --- | --- |
-| **Any music app** | Pick any program that is playing audio, or all PC audio except the game. Works with players that have no Windows media controls: the window title becomes the track and skip commands go to that window. |
-| **Tidal and YouTube Music** | Ready-made modes with titles, artwork and playback control. |
+| **Any music app** | **Auto** follows whatever Windows says is playing, favourites first; or pin one program, or capture all PC audio except the game. Programs without Windows media controls work too: the window title becomes the track and skip commands go to that window. |
+| **Companion app** | A native Windows remote (no web view) with a tray icon, about 31 MB of memory. |
+| **Now Playing HUD** | Title, artist, album art and progress drawn over the game by the speedometer. |
 | **Skip** | One controller button (tap for next, hold for previous), an optional two-button mode, hotkeys, media keys, a confirmation sound and large dashboard buttons. |
 | **Car Audio** | Bass rattle from eight spots in the car, looseness by car type and year (FH5), a mix that follows your camera, a Data Out diagnostic and optional ReShade screen shake. |
 | **Safety** | Safe mode hotkey, automatic safe mode after a crash, features that switch themselves off if they fail. |
@@ -55,45 +56,96 @@ the equalizer and the web dashboard.
 4. Extract the release zip into the game folder, so that `version.dll` and the
    `radiox` folder sit beside the game's exe. The `optional` folder does
    nothing unless you use it.
-5. Start the game, tune the car radio to **Streamer Mode** and open
-   `http://127.0.0.1:8103` in a browser on the same PC.
-6. Pick a source with the button at the top left.
+5. Start the game and tune the car radio to **Streamer Mode**.
+6. Run `radiox\app\RadioX.exe` (see below), or open `http://127.0.0.1:8103` in a
+   browser on the same PC. Play something: **Any app** in Auto picks it up.
+
+## Sources
+
+| Source | What it does |
+| --- | --- |
+| **Any app** (default) | Captures a program on this PC |
+| **Spotify Connect** | Spotify streams straight into the game |
+| **AirPlay** | Receives audio from an Apple device |
+| **Local files** | MP3, WAV and FLAC from a folder |
+| **Internet radio** | Stations from a directory or an address |
+
+The original game audio ("Streamer Mode" without RadioX) is also in the list.
 
 ### Any app
 
-Choose **Any app** at the top left. The dashboard (on the game PC) lists the
-programs using audio; click yours. RadioX captures that program and its child
-processes.
-
-- With **Windows media controls** (most modern players and browsers) you get
-  title, artist, artwork and playback control.
-- **Without them**, the window title is shown as the track, and RadioX sends
-  play, pause and skip to that program's window. Whether a player obeys is up to
-  the player; if it ignores them, the music still plays on the radio.
+- **Auto** (default) follows the Windows media session of whatever is playing. If
+  several play, your **favourites** win, in list order (TIDAL, Spotify, Chrome,
+  Edge, Firefox, Brave to start with); then the one Windows calls current. When
+  everything is paused, for instance by a game menu, Auto stays put. The
+  dashboard shows which app it follows.
+- **Pin a program** from the list for players without Windows media controls: the
+  window title is shown as the track, and play, pause and skip are sent to that
+  window. Whether a player obeys is up to the player.
 - **All PC audio except the game** captures everything else, including
   notifications and voice chat.
-- A program running as administrator, or one that uses exclusive-mode output,
-  may not be capturable.
-- Move the player to an output you cannot hear, as below, or you hear it twice.
-
-### Tidal and YouTube Music
-
-These are presets of the same capture, matched through Windows media controls.
-
-- Start playing something in the app.
-- **You would hear it twice**, so move the app to an output you cannot hear:
-  Windows Settings > System > Sound > Volume mixer, then set the app's output
-  device. Do **not** mute it there, which also silences the capture.
-- Turn off exclusive-mode output in the app.
-- The default targets are `TIDAL.exe` and `brave.exe`; change them under **App
-  settings** (on the game PC only). A browser target captures every tab of that
-  browser, so use one reserved for music.
+- A browser is captured with all its tabs. A program running as administrator, or
+  one using exclusive-mode output, may not be capturable.
 - There is no seeking, and volume normalization and the equalizer do not apply.
 
-### Spotify
+**You would hear a captured app twice**, so send it to an output you cannot hear:
+Windows Settings > System > Sound > Volume mixer, then set that app's output
+device. Do **not** mute it there, which also silences the capture. RadioX does
+not change this for you: Windows only offers an undocumented interface that
+differs between versions and saves the change, so a crash could leave your player
+silent.
 
-In Spotify on your phone or PC, open the device list and choose **RadioX**. The login is stored in
+Earlier Tidal and YouTube Music modes are now Any app: if one was selected, its
+program stays pinned.
+
+### Spotify Connect
+
+In Spotify on your phone or PC, open the device list and choose **RadioX**. The
+audio streams straight into the game, so there is **no double audio**, unlike
+capturing the Spotify app. Needs Premium. The login is stored in
 `radiox\librespot-cache`; keep that folder private.
+
+## Companion app
+
+`radiox\app\RadioX.exe` is a small native Windows app for what you use while
+playing: now playing with art and progress, source choice, skip settings, Car
+Audio, HUD settings, safety and the debug bundle. Rarer settings are behind
+**Open full dashboard**. It is optional: the mod and the dashboard work without
+it. It only talks to the mod on this PC.
+
+- No installer and no administrator rights: run the exe from where it is, or
+  copy it anywhere.
+- **Windows SmartScreen** may say it protected your PC, because the exe is not
+  code-signed. Choose **More info > Run anyway** if you got it from this
+  repository's releases; compare the zip's SHA-256 with the release page first.
+- Closing the window keeps it in the tray (changeable). The tray menu has Prev,
+  Play/Pause, Next, Show and Quit.
+- **Start with the game** watches for the game every five seconds, shows the
+  window when it starts and exits when it closes. It has to be running already.
+- **Start with Windows** adds it to your sign-in programs. With both on, it waits
+  in the tray and goes back there when the game closes.
+- Measured on a 300% display: about **31 MB** of memory (23 MB at 100%) and
+  under 0.5% of one processor core.
+- Its settings and log are in `%LOCALAPPDATA%\RadioX`.
+
+## Now Playing HUD
+
+A strip left of the speedometer with title, artist, album art and a progress bar.
+
+- **Off**, **On track change** (default, for 6 seconds) or **Always**.
+- Position presets with offsets, size, opacity and accent colour, in the app or
+  under **HUD** on the dashboard. **Preview** shows it for 10 seconds.
+- Hidden in menus, pause, map and photo mode (Data Out must be on; without it,
+  only the pause that stops the music hides it), on other stations when the mod
+  can tell, when the game is not in front, and in safe mode.
+- The progress bar is hidden when the position is unknown (title-only programs,
+  internet radio).
+- It is a separate click-through window drawn over the game. Nothing in the
+  game's graphics is hooked, so it works beside ReShade, RTSS and the Steam and
+  Discord overlays and needs none of them. It **cannot show over exclusive full
+  screen** (use borderless or the default full screen), and Windows may add a
+  frame of latency while it is visible. If anything goes wrong it switches itself
+  off and the game carries on.
 
 ## Update
 
@@ -104,9 +156,11 @@ settings, so yours are kept.
 
 1. Close the game.
 2. Delete `version.dll`, or restore the one you backed up.
-3. Delete the `radiox` folder (this removes settings, logs and the saved
-   Spotify login).
-4. If you used screen shake, delete `RadioXRattle.addon64` and
+3. If you turned on the app's **Start with Windows**, turn it off first (or delete
+   the RadioX entry under Task Manager > Startup apps).
+4. Delete the `radiox` folder (this removes settings, logs and the saved Spotify
+   login) and, for the app's settings, `%LOCALAPPDATA%\RadioX`.
+5. If you used screen shake, delete `RadioXRattle.addon64` and
    `BassShake.fx`.
 
 ## Default bindings
@@ -186,8 +240,8 @@ Resonance, threshold and decay are in `radiox\rattle.json`.
 - **Top:** Previous, Play/Pause, Next, and skip settings (sliders icon).
 - **Top left:** choose the audio source.
 - **Bottom right:** Car Audio, and the original options (gear).
-- **Bottom left:** Safety and access: version, safe mode, phone access, debug
-  bundle.
+- **Bottom left:** HUD settings, and Safety and access: version, safe mode, phone
+  access, debug bundle.
 
 ### From your phone
 
@@ -209,8 +263,9 @@ available on the game PC. For a new PIN, close the game and delete `lanPin` from
 ## Safe mode
 
 Safe mode switches off Bass Rattle, screen shake and all keyboard and controller
-reading. Music and the dashboard keep working. Media keys still reach apps that
-Windows controls itself, such as Tidal, but no longer skip Spotify. It starts:
+reading, and hides the HUD. Music, the app and the dashboard keep working. Media
+keys still reach apps that Windows controls itself, such as Tidal, but no longer
+skip Spotify Connect. It starts:
 
 - when you press **Ctrl+Shift+F12** in the game, or
 - automatically, if the last session did not end cleanly (a crash, a forced
@@ -224,8 +279,11 @@ Leave it with the button on the dashboard.
 | Problem | What to try |
 | --- | --- |
 | Dashboard does not open | Is the game running? Are `version.dll` and `radiox` beside the exe? Check `radiox\logs\radiox.log` for "cannot listen" (another program uses port 8103). |
-| No audio | Tune to **Streamer Mode** (switch stations away and back). Play something in Tidal, check the app name under App settings, turn off exclusive mode, and do not mute the app in Volume mixer. Menus pause the music by default. |
-| Hearing it twice | Move the app's output device in Volume mixer (see Tidal above). |
+| No audio | Tune to **Streamer Mode** (switch stations away and back). Play something, check which app Any app shows, turn off exclusive mode, and do not mute the app in Volume mixer. Menus pause the music by default. |
+| Auto follows the wrong app | Reorder the favourites, or pin the program. |
+| No HUD | Check its mode, that you are driving on Streamer Mode with the game in front, and that the game is not in exclusive full screen. Press Preview. |
+| App says "Game not running" | The game must be running with RadioX; the app connects to `127.0.0.1:8103`. |
+| Hearing it twice | Move the app's output device in Volume mixer (see Any app above). |
 | No Data Out packets | Data Out on, IP `127.0.0.1`, port `5300`; close other telemetry tools using the port; drive (menus send little). |
 | Skip does nothing | The game window must have focus. The controller must appear as XInput (enable Steam Input for others). Check you are not in safe mode. |
 | One press skips twice | Turn **Media keys** off. |
@@ -246,7 +304,8 @@ Logs are capped at four files of 2 MB; the previous session's log is kept.
 ## Build from source
 
 Requirements: Visual Studio 2022 C++ build tools (v143), Windows SDK, Node.js,
-and these repositories, the first two built `Release|x64` with the static runtime
+Python, a stable **Rust** toolchain for `x86_64-pc-windows-msvc` (from
+[rustup.rs](https://rustup.rs); the companion app), and these repositories, the first two built `Release|x64` with the static runtime
 (`/MT`):
 
 - [librespotclib](https://github.com/matkhl/librespotclib)
@@ -258,7 +317,7 @@ Clone them beside this repository, or put their parent folder in a file named
 `local.paths.json`: `{"deps": "..\\folder"}`.
 
 ```powershell
-scripts\build.ps1           # dashboard, version.dll, test tools, add-on
+scripts\build.ps1           # dashboard, version.dll, RadioX.exe, tools, add-on
 scripts\test.ps1            # build and run all tests without the game
 scripts\stage-release.ps1   # package dist\radiox-v<version>.zip
 scripts\release.ps1 -DryRun # everything a release does, without publishing
@@ -277,12 +336,11 @@ game: `desktop_probe.exe --source app --serve --port 8190 --seconds 120`.
   matkhl and contributors: the mod RadioX is forked from, with librespotclib and
   airplayclib. Dashboard credit: Made by Big John.
 - [g0ldyy/fh6-universal-radio](https://github.com/g0ldyy/fh6-universal-radio):
-  the capture and media-session code adapted for the Tidal and YouTube Music
-  modes.
+  the capture and media-session code adapted for Any app.
 - [gradbradice/forza-car-db](https://github.com/gradbradice/forza-car-db) (MIT,
   bradice): the car table.
-- librespot, cpp-httplib, miniaudio, nlohmann/json, stb, PlayFair, Apple ALAC,
-  Svelte and ReShade: see `THIRD_PARTY_NOTICES.md`.
+- [Slint](https://slint.dev) (GPL-3.0), librespot, cpp-httplib, miniaudio,
+  nlohmann/json, stb, PlayFair, Apple ALAC, Svelte and ReShade: see `THIRD_PARTY_NOTICES.md`.
 
 ## License
 

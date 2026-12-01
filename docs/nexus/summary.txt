@@ -1,1 +1,1 @@
-Any music app on the FH5 car radio, one-button skip, bass that rattles the trim, and a phone dashboard. Unofficial fork of spotify-radio. Injected DLL: single-player/offline only, use at your own risk.
+Any music app on the FH5 car radio, a native companion app, a Now Playing HUD, one-button skip and bass that rattles the trim. Unofficial fork of spotify-radio. Injected DLL: single-player/offline only, use at your own risk.

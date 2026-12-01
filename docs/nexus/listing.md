@@ -4,7 +4,7 @@
 | --- | --- |
 | Game | Forza Horizon 5 |
 | Name | RadioX |
-| Version | 1.0.0-rc1 (match `version.json`) |
+| Version | 1.0.0-rc2 (match `version.json`) |
 | Summary | `summary.txt` (350 characters at most) |
 | Description | `description.bbcode` |
 | Suggested category | Audio. Check the categories the FH5 page currently offers; use Utilities or Miscellaneous if there is no Audio. |
@@ -16,7 +16,7 @@
 
 - Forza Horizon 5 (PC)
 - Windows 10 version 2004 or newer, or Windows 11 (64-bit)
-- Any music player, the Tidal app, or Spotify Premium
+- Any music player or browser; Spotify Premium for Spotify Connect
 - Optional: ReShade with full add-on support (screen shake only) – external,
   not included
 
