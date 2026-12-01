@@ -1,10 +1,14 @@
-// Follows the game's camera by watching the camera-cycle key and controller
-// button. The game does not report its camera, so this counts presses through
-// the same list of views. Input is only ever read, never injected or blocked.
+// Game-window input for camera tracking and skip controls.
+//
+// The game does not report its camera, so this counts presses of the camera
+// controls through the same list of views. Skip commands come from a controller
+// chord, keyboard hotkeys and the media keys. Input is only ever read, never
+// injected or blocked, so the game still sees every press.
 
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,6 +60,33 @@ private:
     size_t default_position_ = 0;
 };
 
+// Skip bindings, stored in options.json and editable on the dashboard. The
+// controller defaults avoid D-pad Right, which changes FH5's radio station, and
+// the keyboard defaults avoid the arrows, which move FH5's camera.
+struct SkipOptions {
+    std::string pad_modifier = "LS";  // held; "None" disables the chord
+    std::string pad_next = "DPadDown";
+    std::string pad_previous = "DPadLeft";
+    std::string key_next = "Ctrl+N";  // or "None"
+    std::string key_previous = "Ctrl+B";
+    bool media_keys = true;
+    bool sound = true;                // confirmation sound
+    uint32_t sound_volume = 40;       // percent
+};
+
+struct Hotkey {
+    int key = 0;  // virtual-key code; 0 = disabled
+    bool ctrl = false;
+    bool shift = false;
+    bool alt = false;
+};
+
+// "None", a key name, or modifiers and a key such as "Ctrl+Shift+F5".
+bool parse_hotkey(std::string_view text, Hotkey& out);
+// Checks that the bindings parse and cannot trigger each other or the camera.
+bool validate_skip_options(const SkipOptions& skip, const CameraOptions& camera,
+                           std::string* error = nullptr);
+
 // One poll of the input devices.
 struct InputSample {
     bool focused = false;
@@ -63,18 +94,39 @@ struct InputSample {
     bool resync_key = false;
     bool modifier = false;       // Alt, Shift or Windows (Alt+Tab, overlays)
     bool camera_button = false;  // on any controller
+    uint16_t pads[4] = {};       // XInput button bits of each controller
+    bool next_key = false;       // the main key of each hotkey
+    bool previous_key = false;
+    bool ctrl = false;
+    bool shift = false;
+    bool alt = false;
+    bool windows = false;
+    bool media_next = false;
+    bool media_previous = false;
 };
 
 struct InputEvents {
     bool camera = false;
     bool resync = false;
+    bool next = false;            // chord or hotkey
+    bool previous = false;
+    bool media_next = false;
+    bool media_previous = false;
 };
+
+// Fills the keyboard part of a sample. `down` reports whether a virtual key is
+// held.
+void sample_keyboard(InputSample& sample, const CameraOptions& camera,
+                     const SkipOptions& skip, const std::function<bool(int)>& down);
 
 // Turns samples into presses. Nothing counts while the window is unfocused,
 // and a control already held when focus returns is not a new press.
+//
+// The controller chord needs the modifier held before the direction goes down,
+// on the same controller, so no single press can trigger it.
 class PressDetector {
 public:
-    InputEvents step(const InputSample& sample);
+    InputEvents step(const InputSample& sample, const SkipOptions& skip = {});
 
 private:
     InputSample previous_;
@@ -90,7 +142,7 @@ public:
     InputReader(const InputReader&) = delete;
     InputReader& operator=(const InputReader&) = delete;
 
-    InputSample read(const CameraOptions& options);
+    InputSample read(const CameraOptions& camera, const SkipOptions& skip);
 
 private:
     void* xinput_module_ = nullptr;

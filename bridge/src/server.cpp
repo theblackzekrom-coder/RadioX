@@ -1,5 +1,6 @@
 #include "server.h"
 #include "rattle_controller.h"
+#include "transport.h"
 #include "bridge_state.h"
 #include "local_file_source.h"
 #include "log_file.h"
@@ -422,8 +423,136 @@ void run_server(const ServerConfig& cfg,
                 const std::function<void(const PlaybackOptions&)>& on_options_changed,
                 const std::function<bool(const std::string&)>& on_spotify_oauth,
                 std::atomic<bool>& running,
-                rattle::Controller* rattle) {
+                rattle::Controller* rattle,
+                Transport* transport) {
     httplib::Server svr;
+
+    // ---- skip controls ------------------------------------------------------
+    if (transport) {
+        // As for Car Audio, a JSON content type blocks cross-site requests.
+        auto rejected = [](const httplib::Request& req, httplib::Response& res) {
+            if (req.get_header_value("Content-Type")
+                    .rfind("application/json", 0) == 0) {
+                return false;
+            }
+            res.status = 415;
+            res.set_content("{\"error\":\"application/json required\"}",
+                            "application/json");
+            return true;
+        };
+        auto state_fields = [transport] {
+            const std::string source = transport->source_id();
+            std::string body = "\"source\":";
+            append_json_string(body, source);
+            body += ",\"available\":";
+            body += source != "vanilla" && !source.empty() ? "true" : "false";
+            body += ",\"playing\":";
+            body += transport->is_playing() ? "true" : "false";
+            return body;
+        };
+        svr.Get("/api/transport", [state_fields](const httplib::Request&,
+                                                 httplib::Response& res) {
+            res.set_header("Cache-Control", "no-store");
+            res.set_content("{" + state_fields() + "}", "application/json");
+        });
+        svr.Post("/api/transport", [transport, rejected, state_fields](
+                     const httplib::Request& req, httplib::Response& res) {
+            if (rejected(req, res)) return;
+            std::string action;
+            extract_json_string(req.body, "action", action);
+            TransportAction command;
+            if (action == "next") {
+                command = TransportAction::Next;
+            } else if (action == "previous") {
+                command = TransportAction::Previous;
+            } else if (action == "toggle") {
+                command = TransportAction::PlayPause;
+            } else {
+                res.status = 400;
+                res.set_content("{\"error\":\"unknown action\"}", "application/json");
+                return;
+            }
+            const TransportResult result = transport->request(command);
+            std::string body = "{\"ok\":";
+            body += result.ok ? "true" : "false";
+            body += ",\"performed\":\"";
+            body += result.performed;
+            body += "\"," + state_fields() + "}";
+            res.set_content(body, "application/json");
+        });
+
+        auto controls_json = [transport, &options] {
+            const PlaybackOptions current = options.snapshot();
+            const auto& skip = current.skip;
+            std::string body = "{\"padModifier\":";
+            append_json_string(body, skip.pad_modifier);
+            body += ",\"padNext\":";
+            append_json_string(body, skip.pad_next);
+            body += ",\"padPrevious\":";
+            append_json_string(body, skip.pad_previous);
+            body += ",\"keyNext\":";
+            append_json_string(body, skip.key_next);
+            body += ",\"keyPrevious\":";
+            append_json_string(body, skip.key_previous);
+            body += ",\"mediaKeys\":";
+            body += skip.media_keys ? "true" : "false";
+            body += ",\"sound\":";
+            body += skip.sound ? "true" : "false";
+            body += ",\"soundVolume\":" + std::to_string(skip.sound_volume);
+            body += ",\"cameraButton\":";
+            append_json_string(body, current.camera.button);
+            body += ",\"soundsRequested\":" +
+                    std::to_string(transport->chime().requested()) + "}";
+            return body;
+        };
+        svr.Get("/api/controls", [controls_json](const httplib::Request&,
+                                                 httplib::Response& res) {
+            res.set_header("Cache-Control", "no-store");
+            res.set_content(controls_json(), "application/json");
+        });
+        svr.Post("/api/controls", [transport, rejected, controls_json, &options](
+                     const httplib::Request& req, httplib::Response& res) {
+            if (rejected(req, res)) return;
+            auto fail = [&res](int status, std::string_view error) {
+                res.status = status;
+                res.set_content(json_ok(false, error), "application/json");
+            };
+            PlaybackOptions next = options.snapshot();
+            auto& skip = next.skip;
+            const std::pair<const char*, std::string*> texts[] = {
+                {"padModifier", &skip.pad_modifier}, {"padNext", &skip.pad_next},
+                {"padPrevious", &skip.pad_previous}, {"keyNext", &skip.key_next},
+                {"keyPrevious", &skip.key_previous}};
+            for (const auto& [key, field] : texts) {
+                if (has_json_key(req.body, key) &&
+                    !extract_json_string(req.body, key, *field)) {
+                    return fail(400, "invalid binding");
+                }
+            }
+            if (has_json_key(req.body, "mediaKeys") &&
+                !extract_json_bool(req.body, "mediaKeys", skip.media_keys)) {
+                return fail(400, "invalid mediaKeys");
+            }
+            if (has_json_key(req.body, "sound") &&
+                !extract_json_bool(req.body, "sound", skip.sound)) {
+                return fail(400, "invalid sound");
+            }
+            if (has_json_key(req.body, "soundVolume") &&
+                !extract_json_u32(req.body, "soundVolume", skip.sound_volume)) {
+                return fail(400, "invalid soundVolume");
+            }
+            std::string error;
+            if (!rattle::validate_skip_options(skip, next.camera, &error)) {
+                return fail(400, error);
+            }
+            if (!options.update(next, &error)) {
+                log::warn("[server] controls update failed: " + error);
+                return fail(500, "could not persist options");
+            }
+            transport->chime().configure(skip.sound, skip.sound_volume / 100.0f);
+            res.set_content(controls_json(), "application/json");
+        });
+    }
 
     // ---- Car Audio: bass rattle ----------------------------------------------
     if (rattle) {
@@ -759,6 +888,8 @@ void run_server(const ServerConfig& cfg,
         next.ytmusic = current.ytmusic;
         // The camera bindings are edited in the file, not through this API.
         next.camera = current.camera;
+        // Skip controls have their own endpoint, /api/controls.
+        next.skip = current.skip;
 
         std::string error;
         if (!options.update(next, &error)) {

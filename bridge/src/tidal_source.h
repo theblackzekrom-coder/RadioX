@@ -72,6 +72,9 @@ public:
         return {true, true, true, true, true, false};
     }
     std::optional<uint32_t> current_position_ms() const override;
+    bool receives_media_keys() const override {
+        return windows_current_.load(std::memory_order_acquire);
+    }
 
     // These queue a media-session command and return immediately; they are
     // called from the game-state control loop, which must not block.
@@ -121,6 +124,8 @@ private:
     const char* const display_name_;
     Sink sink_;
 
+    // The target's media session is the one Windows sends media keys to.
+    std::atomic<bool> windows_current_{false};
     mutable std::mutex mtx_;  // everything below up to the thread members
     Settings settings_;
     SourceTrack track_;

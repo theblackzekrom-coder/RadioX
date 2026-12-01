@@ -80,6 +80,8 @@ struct PlaybackOptions {
     ExternalAppOptions ytmusic{"brave.exe", "", 100};
     // Car Audio camera tracking. Edited in options.json only.
     rattle::CameraOptions camera;
+    // Skip controls (controller chord, hotkeys, media keys, sound).
+    rattle::SkipOptions skip;
 };
 
 bool is_valid_active_source(std::string_view value);

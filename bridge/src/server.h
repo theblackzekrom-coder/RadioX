@@ -24,6 +24,7 @@ class PlaybackOptionsStore;
 class SourceManager;
 struct PlaybackOptions;
 namespace rattle { class Controller; }
+class Transport;
 
 struct ServerConfig {
     uint16_t port = 8103;
@@ -43,6 +44,7 @@ void run_server(const ServerConfig& cfg,
                 // "Log in with Spotify" flow). Returns true if accepted.
                 const std::function<bool(const std::string& access_token)>& on_spotify_oauth,
                 std::atomic<bool>& running,
-                rattle::Controller* rattle = nullptr);
+                rattle::Controller* rattle = nullptr,
+                Transport* transport = nullptr);
 
 } // namespace bridge

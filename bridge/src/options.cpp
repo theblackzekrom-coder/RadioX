@@ -367,6 +367,62 @@ void append_camera(std::ostringstream& out, const rattle::CameraOptions& camera)
     append_json_string(out, camera.default_view);
 }
 
+// Bad values keep their defaults; bindings that clash are all reset.
+void parse_skip(std::string_view json, const rattle::CameraOptions& camera,
+                rattle::SkipOptions& out) {
+    rattle::SkipOptions next = out;
+    std::string text;
+    auto button = [&](const char* key, std::string& field) {
+        if (extract_json_string(json, key, text) &&
+            rattle::camera_button_mask(text) >= 0) {
+            field = text;
+        }
+    };
+    button("skipPadModifier", next.pad_modifier);
+    button("skipPadNext", next.pad_next);
+    button("skipPadPrevious", next.pad_previous);
+    auto hotkey = [&](const char* key, std::string& field) {
+        rattle::Hotkey parsed;
+        if (extract_json_string(json, key, text) && rattle::parse_hotkey(text, parsed)) {
+            field = text;
+        }
+    };
+    hotkey("skipKeyNext", next.key_next);
+    hotkey("skipKeyPrevious", next.key_previous);
+    bool flag = false;
+    if (extract_json_bool(json, "skipMediaKeys", flag)) next.media_keys = flag;
+    if (extract_json_bool(json, "skipSound", flag)) next.sound = flag;
+    uint32_t volume = 0;
+    if (extract_json_u32(json, "skipSoundVolume", volume) && volume <= 100) {
+        next.sound_volume = volume;
+    }
+    if (!rattle::validate_skip_options(next, camera)) {
+        const rattle::SkipOptions defaults;
+        next.pad_modifier = defaults.pad_modifier;
+        next.pad_next = defaults.pad_next;
+        next.pad_previous = defaults.pad_previous;
+        next.key_next = defaults.key_next;
+        next.key_previous = defaults.key_previous;
+    }
+    out = next;
+}
+
+void append_skip(std::ostringstream& out, const rattle::SkipOptions& skip) {
+    out << ",\"skipPadModifier\":";
+    append_json_string(out, skip.pad_modifier);
+    out << ",\"skipPadNext\":";
+    append_json_string(out, skip.pad_next);
+    out << ",\"skipPadPrevious\":";
+    append_json_string(out, skip.pad_previous);
+    out << ",\"skipKeyNext\":";
+    append_json_string(out, skip.key_next);
+    out << ",\"skipKeyPrevious\":";
+    append_json_string(out, skip.key_previous);
+    out << ",\"skipMediaKeys\":" << (skip.media_keys ? "true" : "false")
+        << ",\"skipSound\":" << (skip.sound ? "true" : "false")
+        << ",\"skipSoundVolume\":" << skip.sound_volume;
+}
+
 void append_external_app(std::ostringstream& out, const std::string& prefix,
                          const ExternalAppOptions& app) {
     out << ",\"" << prefix << "TargetExe\":";
@@ -992,6 +1048,7 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     parse_external_app(json, "tidal", out.tidal);
     parse_external_app(json, "ytmusic", out.ytmusic);
     parse_camera(json, out.camera);
+    parse_skip(json, out.camera, out.skip);
     return true;
 }
 
@@ -1154,6 +1211,7 @@ std::string options_to_json(const PlaybackOptions& options) {
     append_external_app(out, "tidal", options.tidal);
     append_external_app(out, "ytmusic", options.ytmusic);
     append_camera(out, options.camera);
+    append_skip(out, options.skip);
     out << "}";
     return out.str();
 }

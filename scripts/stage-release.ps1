@@ -1,7 +1,7 @@
 # Packages a built tree into dist\spotify-radio.zip, laid out for extraction
 # into the game folder. Build bridge\ui and the Release|x64 solution first.
 param(
-    [string]$Version = 'car-audio-2',
+    [string]$Version = 'car-audio-3',
     [string]$LibrespotcRoot,
     [string]$AirplaycRoot
 )

@@ -896,6 +896,15 @@ bool LibrespotPlayer::next_track() {
     return ok;
 }
 
+bool LibrespotPlayer::previous_track() {
+    if (!session_) return false;
+    bool ok = session_->previous();
+#if defined(SPOTIFY_RADIO_DIAG)
+    diag_log_control_result("previous", ok);
+#endif
+    return ok;
+}
+
 void LibrespotPlayer::stop_track() {
 #if defined(SPOTIFY_RADIO_DIAG)
     log::info("[skip-diag] host stop_track before " + diag_playback_summary());

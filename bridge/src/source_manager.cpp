@@ -214,6 +214,15 @@ std::optional<uint32_t> SourceManager::current_position_ms() const {
     return source ? source->current_position_ms() : std::nullopt;
 }
 
+bool SourceManager::receives_media_keys() const {
+    AudioSource* source = nullptr;
+    {
+        std::lock_guard lock(mtx_);
+        source = control_source_locked();
+    }
+    return source && source->receives_media_keys();
+}
+
 bool SourceManager::seek(uint32_t position_ms) {
     AudioSource* source = nullptr;
     std::function<void()> clear_pcm;

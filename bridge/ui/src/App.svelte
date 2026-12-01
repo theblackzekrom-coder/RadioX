@@ -3,6 +3,7 @@
   import { fly } from 'svelte/transition';
   import { bridgeState, bridgeOnline, init, destroy } from './stores/state.js';
   import CarAudio from './CarAudio.svelte';
+  import TransportBar from './TransportBar.svelte';
 
   let s        = $derived($bridgeState);
   let online   = $derived($bridgeOnline);
@@ -3085,6 +3086,8 @@
       </div>
     </aside>
   {/if}
+  <TransportBar />
+
   <main class="content">
     <div class="stack">
       {#if activeSource === 'vanilla'}

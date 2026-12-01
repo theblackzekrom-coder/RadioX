@@ -41,6 +41,7 @@
 #include "spotify_source.h"
 #include "stderr_pump.h"
 #include "tidal_source.h"
+#include "transport_sources.h"
 #include "vanilla_source.h"
 #include "forza_dataout.h"
 #include "rattle_controller.h"
@@ -417,8 +418,13 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         rattle.load_car_table(dll_dir / "spotify-radio" / "cars.json");
     }
     rattle.set_camera_options(options.snapshot().camera);
+    // Also declared first: the audio callback plays its confirmation sound.
+    bridge::Transport transport;
+    transport.chime().configure(options.snapshot().skip.sound,
+                                options.snapshot().skip.sound_volume / 100.0f);
     bridge::FmodInject fmod_inject(injector, dll_dir);
     fmod_inject.set_rattle(&rattle);
+    fmod_inject.set_chime(&transport.chime());
     fmod_inject.start();
 
     bridge::LibrespotConfig lscfg;
@@ -688,30 +694,38 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         start_dataout();
     }
 
-    // Watches the camera controls while the game has focus and rattle is on.
-    // It only reads input.
-    std::thread car_audio([&] {
+    transport.set_backend(bridge::source_transport_backend(sources));
+
+    // Watches the skip and camera controls while the game has focus. It only
+    // reads input.
+    std::thread input([&] {
+        using bridge::TransportAction;
         bridge::rattle::InputReader reader;
         bridge::rattle::PressDetector presses;
-        bridge::rattle::CameraOptions camera = options.snapshot().camera;
+        auto settings = options.snapshot();
         bool tried_dataout = dataout_speed;
         for (int tick = 0; g_running; ++tick) {
-            const bool enabled = rattle.enabled();
-            if (tick % 50 == 0) {
-                camera = options.snapshot().camera;
-                rattle.set_camera_options(camera);
-                if (enabled && !tried_dataout) {
+            const bool rattling = rattle.enabled();
+            if (tick % 25 == 0) {
+                settings = options.snapshot();
+                rattle.set_camera_options(settings.camera);
+                if (rattling && !tried_dataout) {
                     tried_dataout = true;
                     start_dataout();
                 }
             }
             const bridge::rattle::InputEvents events = presses.step(
-                enabled ? reader.read(camera) : bridge::rattle::InputSample{});
-            if (events.resync) {
+                reader.read(settings.camera, settings.skip), settings.skip);
+            if (rattling && events.resync) {
                 rattle.camera_resync();
-            } else if (events.camera) {
+            } else if (rattling && events.camera) {
                 rattle.camera_press();
             }
+            // Skipping also works in menus and while paused.
+            if (events.next) transport.post(TransportAction::Next);
+            if (events.previous) transport.post(TransportAction::Previous);
+            if (events.media_next) transport.post(TransportAction::Next, true);
+            if (events.media_previous) transport.post(TransportAction::Previous, true);
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
     });
@@ -762,10 +776,12 @@ DWORD WINAPI init_thread_proc(LPVOID) {
             return librespot.authenticate_with_oauth(access_token);
         },
         g_running,
-        &rattle);
+        &rattle,
+        &transport);
 
     g_running = false;
-    if (car_audio.joinable()) car_audio.join();
+    if (input.joinable()) input.join();
+    transport.stop();  // before the sources go away
     dataout.stop();
     if (sampler.joinable()) sampler.join();
     if (driving.joinable()) driving.join();

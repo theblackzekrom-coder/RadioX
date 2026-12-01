@@ -2,6 +2,7 @@
 
 #include "fmod_inject.h"
 #include "rattle_controller.h"
+#include "chime.h"
 #include "injector_inproc.h"
 #include "game_profile.h"
 #include "log_file.h"
@@ -1722,6 +1723,10 @@ FMOD_RESULT FmodInject::native_dsp_read_cb(FMOD_DSP_STATE*,
                 } else {
                     rattle->idle();
                 }
+            }
+            // After the rattle, so it never rattles; audible in menus too.
+            if (auto* chime = self->chime_.load(std::memory_order_acquire)) {
+                chime->process(outbuffer, length, channels, ::GetTickCount64());
             }
         } else if (inbuffer) {
             std::memcpy(outbuffer, inbuffer, samples * sizeof(float));

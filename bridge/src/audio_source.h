@@ -63,6 +63,8 @@ public:
     virtual bool next_track() = 0;
     virtual bool previous_track() { return false; }
     virtual bool seek(uint32_t position_ms) { (void)position_ms; return false; }
+    // True if Windows delivers the media keys to the player behind this source.
+    virtual bool receives_media_keys() const { return false; }
 
     // Called when the user changes playback modes. Sources may use this to
     // start/stop external sessions, but PCM ownership is controlled separately.

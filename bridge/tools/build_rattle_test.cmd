@@ -11,5 +11,6 @@ cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   "%BRIDGE%\tools\rattle_test.cpp" "%BRIDGE%\src\rattle_engine.cpp" ^
   "%BRIDGE%\src\rattle_controller.cpp" "%BRIDGE%\src\log_file.cpp" ^
   "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\camera_tracker.cpp" ^
-  "%BRIDGE%\src\options.cpp" /link user32.lib
+  "%BRIDGE%\src\options.cpp" "%BRIDGE%\src\transport.cpp" ^
+  /link user32.lib
 exit /b %errorlevel%

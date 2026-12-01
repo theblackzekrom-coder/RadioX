@@ -63,6 +63,10 @@ bool SpotifySource::next_track() {
     return player_.next_track();
 }
 
+bool SpotifySource::previous_track() {
+    return player_.previous_track();
+}
+
 void SpotifySource::on_activated() {
     player_.start(advertise_for_selection_on_next_activation_);
     advertise_for_selection_on_next_activation_ = false;

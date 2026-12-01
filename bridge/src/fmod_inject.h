@@ -30,6 +30,7 @@ namespace bridge {
 
 class InProcessInjector;
 namespace rattle { class Controller; }
+class Chime;
 
 // ── FMOD v110 ABI ───────────────────────────────────────────────────
 // Public layout, version 1.10.x. Size locked by SDK; mismatched cbsize
@@ -274,6 +275,8 @@ public:
     void set_rattle(rattle::Controller* rattle) {
         rattle_.store(rattle, std::memory_order_release);
     }
+    // Skip confirmation sound, mixed in last. Must outlive this object.
+    void set_chime(Chime* chime) { chime_.store(chime, std::memory_order_release); }
 private:
     // RVA resolution — copied from InProcessInjector::rvas() at init.
     // Every field is an RVA into forzahorizon6.exe; absolute addr =
@@ -402,6 +405,7 @@ private:
     std::atomic<bool>  prebuffer_audio_{false};
     std::atomic<bool>  local_audio_hold_{false};
     std::atomic<rattle::Controller*> rattle_{nullptr};
+    std::atomic<Chime*> chime_{nullptr};
 
     mutable std::mutex playback_controls_mtx_;
     std::function<bool()> injection_suppressed_;  // vanilla mode gate

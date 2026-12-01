@@ -613,6 +613,7 @@ void ExternalAppSource::run_command(Media& media, Command command) {
 }
 
 void ExternalAppSource::clear_media_state_locked() {
+    windows_current_.store(false, std::memory_order_release);
     track_ = {};
     matched_session_.clear();
     media_error_.clear();
@@ -643,6 +644,11 @@ void ExternalAppSource::poll_media(Media& media) {
         media.track_key.clear();
         return;
     }
+
+    const auto current = media.manager.GetCurrentSession();
+    windows_current_.store(
+        current && current.SourceAppUserModelId() == session.SourceAppUserModelId(),
+        std::memory_order_release);
 
     auto properties = await_result(session.TryGetMediaPropertiesAsync());
     if (!properties || !*properties) return;

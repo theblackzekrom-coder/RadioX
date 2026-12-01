@@ -2,7 +2,10 @@
 //
 //   desktop_probe [--source tidal|ytmusic] [--target app.exe]
 //                 [--seconds N] [--controls] [--serve] [--port N] [--wav out.wav]
-//                 [--dataout N]
+//                 [--dataout N] [--fake]
+//
+// --fake replaces the Tidal source with a scripted player, so the transport
+// buttons can be tested without touching any real app.
 //
 // --dataout listens for Forza Data Out packets on 127.0.0.1:N for Car Audio.
 // The camera controls are not read: they only count in the game's own window.
@@ -20,6 +23,8 @@
 #include "../src/server.h"
 #include "../src/source_manager.h"
 #include "../src/tidal_source.h"
+#include "../src/transport_sources.h"
+#include "fake_source.h"
 
 #include <Windows.h>
 
@@ -146,6 +151,7 @@ int main(int argc, char** argv) {
     int seconds = 15;
     bool controls = false;
     bool serve = false;
+    bool fake = false;
     int port = 8103;
     int dataout_port = 0;
     for (int i = 1; i < argc; ++i) {
@@ -157,6 +163,7 @@ int main(int argc, char** argv) {
         else if (arg == "--wav" && has_value) wav = argv[++i];
         else if (arg == "--controls") controls = true;
         else if (arg == "--serve") serve = true;
+        else if (arg == "--fake") fake = true;
         else if (arg == "--port" && has_value) port = std::atoi(argv[++i]);
         else if (arg == "--dataout" && has_value) dataout_port = std::atoi(argv[++i]);
         else {
@@ -208,7 +215,12 @@ int main(int argc, char** argv) {
 
     bridge::SourceManager sources;
     sources.set_state_store(&store);
-    sources.register_source(tidal);
+    FakeSource scripted;
+    if (fake) {
+        sources.register_source(scripted);
+    } else {
+        sources.register_source(tidal);
+    }
     sources.register_source(ytmusic);
     sources.switch_to(id);
     sources.activate_current_source();
@@ -236,12 +248,17 @@ int main(int argc, char** argv) {
                           }),
             udp);
     }
+    bridge::Transport transport;
+    transport.chime().configure(options.snapshot().skip.sound,
+                                options.snapshot().skip.sound_volume / 100.0f);
+    transport.set_backend(bridge::source_transport_backend(sources));
     std::thread mixer([&] {
         std::vector<float> block(1024 * 2);
         auto next = std::chrono::steady_clock::now();
         while (g_running) {
             std::fill(block.begin(), block.end(), 0.0f);
             rattle.process(block.data(), 1024, 2);
+            transport.chime().process(block.data(), 1024, 2, GetTickCount64());
             next += std::chrono::microseconds(21333);
             std::this_thread::sleep_until(next);
         }
@@ -264,7 +281,8 @@ int main(int argc, char** argv) {
                     tidal.configure(settings(next.tidal));
                     ytmusic.configure(settings(next.ytmusic));
                 },
-                [](const std::string&) { return false; }, g_running, &rattle);
+                [](const std::string&) { return false; }, g_running, &rattle,
+                &transport);
         });
         std::printf("Dashboard: http://127.0.0.1:%d\n", port);
     }

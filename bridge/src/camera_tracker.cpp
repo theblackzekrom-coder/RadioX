@@ -136,7 +136,92 @@ void CameraCycle::configure(std::string_view order, std::string_view default_vie
     default_position_ = position_ = static_cast<size_t>(start);
 }
 
-InputEvents PressDetector::step(const InputSample& sample) {
+bool parse_hotkey(std::string_view text, Hotkey& out) {
+    Hotkey hotkey;
+    for (size_t plus = text.find('+'); plus != std::string_view::npos;
+         plus = text.find('+')) {
+        const std::string_view part = text.substr(0, plus);
+        if (same(part, "Ctrl") && !hotkey.ctrl) {
+            hotkey.ctrl = true;
+        } else if (same(part, "Shift") && !hotkey.shift) {
+            hotkey.shift = true;
+        } else if (same(part, "Alt") && !hotkey.alt) {
+            hotkey.alt = true;
+        } else {
+            return false;
+        }
+        text.remove_prefix(plus + 1);
+    }
+    hotkey.key = camera_key_code(text);
+    const bool modified = hotkey.ctrl || hotkey.shift || hotkey.alt;
+    if (hotkey.key < 0 || (hotkey.key == 0 && modified)) return false;
+    out = hotkey;
+    return true;
+}
+
+bool validate_skip_options(const SkipOptions& skip, const CameraOptions& camera,
+                           std::string* error) {
+    auto fail = [error](const char* why) {
+        if (error) *error = why;
+        return false;
+    };
+    const int modifier = camera_button_mask(skip.pad_modifier);
+    const int next = camera_button_mask(skip.pad_next);
+    const int previous = camera_button_mask(skip.pad_previous);
+    if (modifier < 0 || next < 0 || previous < 0) {
+        return fail("unknown controller button");
+    }
+    if (modifier) {
+        if (next == modifier || previous == modifier) {
+            return fail("the modifier cannot also be next or previous");
+        }
+        if (next && next == previous) {
+            return fail("next and previous need different buttons");
+        }
+        const int camera_button = camera_button_mask(camera.button);
+        if (camera_button > 0 && (camera_button == modifier ||
+                                  camera_button == next || camera_button == previous)) {
+            return fail("that button changes the camera");
+        }
+    }
+    Hotkey a, b;
+    if (!parse_hotkey(skip.key_next, a) || !parse_hotkey(skip.key_previous, b)) {
+        return fail("unknown hotkey; use for example Ctrl+N, F7 or None");
+    }
+    if (a.key && a.key == b.key && a.ctrl == b.ctrl && a.alt == b.alt) {
+        return fail("next and previous need different hotkeys");
+    }
+    for (const Hotkey& hotkey : {a, b}) {
+        if (hotkey.key && !hotkey.ctrl && !hotkey.alt &&
+            (hotkey.key == camera_key_code(camera.key) ||
+             hotkey.key == camera_key_code(camera.resync_key))) {
+            return fail("that key is used for the camera");
+        }
+    }
+    if (skip.sound_volume > 100) return fail("volume must be 0-100");
+    return true;
+}
+
+void sample_keyboard(InputSample& sample, const CameraOptions& camera,
+                     const SkipOptions& skip, const std::function<bool(int)>& down) {
+    auto held = [&down](int code) { return code > 0 && down(code); };
+    sample.camera_key = held(camera_key_code(camera.key));
+    sample.resync_key = held(camera_key_code(camera.resync_key));
+    sample.ctrl = held(VK_CONTROL);
+    sample.shift = held(VK_SHIFT);
+    sample.alt = held(VK_MENU);
+    sample.windows = held(VK_LWIN) || held(VK_RWIN);
+    sample.modifier = sample.alt || sample.shift || sample.windows;
+    Hotkey hotkey;
+    sample.next_key = parse_hotkey(skip.key_next, hotkey) && held(hotkey.key);
+    sample.previous_key = parse_hotkey(skip.key_previous, hotkey) && held(hotkey.key);
+    if (skip.media_keys) {
+        sample.media_next = held(VK_MEDIA_NEXT_TRACK);
+        sample.media_previous = held(VK_MEDIA_PREV_TRACK);
+    }
+}
+
+InputEvents PressDetector::step(const InputSample& sample, const SkipOptions& skip) {
     InputEvents events;
     if (!sample.focused) {
         primed_ = false;
@@ -149,6 +234,38 @@ InputEvents PressDetector::step(const InputSample& sample) {
         events.camera = key || button;
         events.resync = sample.resync_key && !previous_.resync_key &&
                         !sample.modifier;
+
+        // Ctrl and Alt must match exactly. Extra Shift is allowed: it is the
+        // clutch in FH5.
+        auto pressed = [&sample](const std::string& binding, bool now, bool before) {
+            Hotkey hotkey;
+            return now && !before && parse_hotkey(binding, hotkey) && hotkey.key &&
+                   sample.ctrl == hotkey.ctrl && sample.alt == hotkey.alt &&
+                   (!hotkey.shift || sample.shift) && !sample.windows;
+        };
+        events.next = pressed(skip.key_next, sample.next_key, previous_.next_key);
+        events.previous =
+            pressed(skip.key_previous, sample.previous_key, previous_.previous_key);
+
+        const int modifier = camera_button_mask(skip.pad_modifier);
+        const int next = camera_button_mask(skip.pad_next);
+        const int previous = camera_button_mask(skip.pad_previous);
+        for (int pad = 0; modifier > 0 && pad < 4; ++pad) {
+            const int now = sample.pads[pad];
+            const int before = previous_.pads[pad];
+            if (!(now & modifier) || !(before & modifier)) continue;
+            auto tapped = [&](int mask) {
+                return mask > 0 && mask != modifier && (now & mask) && !(before & mask);
+            };
+            const bool forward = tapped(next);
+            const bool back = tapped(previous);
+            if (forward != back) {  // both at once is ambiguous
+                events.next |= forward;
+                events.previous |= back;
+            }
+        }
+        events.media_next = sample.media_next && !previous_.media_next;
+        events.media_previous = sample.media_previous && !previous_.media_previous;
     }
     previous_ = sample;
     primed_ = true;
@@ -172,7 +289,7 @@ InputReader::~InputReader() {
     if (xinput_module_) ::FreeLibrary(static_cast<HMODULE>(xinput_module_));
 }
 
-InputSample InputReader::read(const CameraOptions& options) {
+InputSample InputReader::read(const CameraOptions& camera, const SkipOptions& skip) {
     InputSample sample;
     DWORD process = 0;
     const HWND window = ::GetForegroundWindow();
@@ -180,15 +297,13 @@ InputSample InputReader::read(const CameraOptions& options) {
     if (process != ::GetCurrentProcessId()) return sample;
     sample.focused = true;
 
-    auto down = [](int code) {
-        return code > 0 && (::GetAsyncKeyState(code) & 0x8000) != 0;
-    };
-    sample.camera_key = down(camera_key_code(options.key));
-    sample.resync_key = down(camera_key_code(options.resync_key));
-    sample.modifier = down(VK_MENU) || down(VK_SHIFT) || down(VK_LWIN) || down(VK_RWIN);
+    sample_keyboard(sample, camera, skip, [](int code) {
+        return (::GetAsyncKeyState(code) & 0x8000) != 0;
+    });
 
-    const int mask = camera_button_mask(options.button);
-    if (mask > 0 && get_state_) {
+    const int camera_mask = camera_button_mask(camera.button);
+    const bool chord = camera_button_mask(skip.pad_modifier) > 0;
+    if ((camera_mask > 0 || chord) && get_state_) {
         using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
         const uint64_t now = ::GetTickCount64();
         for (DWORD pad = 0; pad < 4; ++pad) {
@@ -199,7 +314,10 @@ InputSample InputReader::read(const CameraOptions& options) {
                 retry_ms_[pad] = now + 2000;
                 continue;
             }
-            if (state.Gamepad.wButtons & mask) sample.camera_button = true;
+            sample.pads[pad] = state.Gamepad.wButtons;
+            if (camera_mask > 0 && (state.Gamepad.wButtons & camera_mask)) {
+                sample.camera_button = true;
+            }
         }
     }
     return sample;

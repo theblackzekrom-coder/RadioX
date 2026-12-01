@@ -61,6 +61,46 @@ desktop_probe.exe --source tidal --controls            # also drives playback
 desktop_probe.exe --source ytmusic --serve --seconds 120   # dashboard on :8103
 ```
 
+## Skip controls
+
+Skip without leaving the radio station. These work while driving, in menus and
+while paused (a paused player stays paused).
+
+| Input | Next | Previous |
+| --- | --- | --- |
+| Controller (XInput, including Steam Input) | hold left stick click, tap D-pad Down | hold left stick click, tap D-pad Left |
+| Keyboard | Ctrl+N, or the media key | Ctrl+B, or the media key |
+| Dashboard | button at the top | button at the top |
+
+**Previous** restarts the current track if it is more than 3 seconds in, and
+otherwise goes back. Spotify can only go back through tracks played since the
+game started; with none, it restarts. Repeats within 400 ms are ignored. A short
+sound confirms each skip.
+
+The mod only reads input, so **FH5 still receives every button you use**. Its
+defaults put an action on all four D-pad directions: Up opens Photo Mode, Right
+changes the radio station, Down activates ANNA and Left opens Forza Link. Down
+and Left are the least disruptive, which is why next is not on Right. Expect
+the ANNA or Forza Link prompt to appear. If you unbind them in the game, or
+unbind Radio Next and want D-pad Right, change the buttons under the sliders
+icon on the dashboard. Left stick click has no default action that we found. The
+arrow keys move FH5's camera, so Ctrl+arrows are not the default hotkeys. These
+bindings come from unofficial control guides and were not checked in the game;
+FH6 may differ.
+
+Keyboard and controller input counts only while the game window has focus.
+Windows also delivers media keys to whichever app it considers current. When
+that is the captured Tidal or YouTube Music app, the mod leaves the key to
+Windows. If one press still skips twice, turn **Media keys** off.
+
+Bindings are validated and saved in `spotify-radio/options.json`
+(`skipPadModifier`, `skipPadNext`, `skipPadPrevious`, `skipKeyNext`,
+`skipKeyPrevious`, `skipMediaKeys`, `skipSound`, `skipSoundVolume`).
+
+The dashboard listens on every network interface and has no password, so anyone
+on your network can use these buttons and change these settings. Allow it
+through Windows Firewall only on networks you trust.
+
 ## Car Audio: bass rattle
 
 Open **Car Audio** (bottom right of the dashboard) and switch on **Bass rattle**.

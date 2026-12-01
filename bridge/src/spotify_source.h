@@ -21,11 +21,15 @@ public:
     bool is_playing() const override;
     SourceTrack last_track() const override;
     std::optional<uint32_t> current_position_ms() const override;
+    SourceCapabilities capabilities() const override {
+        return {true, true, true, true, true, false};
+    }
 
     void pause_at_audio_boundary() override;
     void resume_rewound(uint32_t rewind_ms) override;
     bool restart_current_track() override;
     bool next_track() override;
+    bool previous_track() override;
     bool seek(uint32_t position_ms) override;
     void on_activated() override;
     void on_deactivated() override;

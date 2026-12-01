@@ -44,6 +44,7 @@ public:
     bool previous_track();
     bool seek(uint32_t position_ms);
     std::optional<uint32_t> current_position_ms() const;
+    bool receives_media_keys() const;
 
     // Race-start song offset: arm an offset to apply to the track that the
     // race-start "next" action skips to (baseline_uri = the track before the

@@ -69,6 +69,8 @@ public:
     bool seek(uint32_t position_ms);
     uint32_t current_position_ms() const;
     bool next_track();
+    // Steps back through tracks played this session; false if there are none.
+    bool previous_track();
     void stop_track();
     void set_volume_normalization(bool enabled);
     void set_equalizer(bool enabled, const std::array<float, 5>& bands_db);
