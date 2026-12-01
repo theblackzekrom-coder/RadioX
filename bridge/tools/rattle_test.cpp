@@ -507,11 +507,17 @@ void camera_checks() {
 
 // Simulated controller and keyboard for the skip bindings.
 constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008;
-constexpr uint16_t kLS = 0x0040, kRB = 0x0200;
+constexpr uint16_t kLS = 0x0040, kRS = 0x0080, kRB = 0x0200;
+
+SkipOptions chord_mode() {
+    SkipOptions s;
+    s.pad_mode = "chord";
+    return s;
+}
 
 struct Pad {
     PressDetector detector;
-    SkipOptions skip;
+    SkipOptions skip = chord_mode();
     // One poll with the given buttons on controller `slot`.
     InputEvents poll(uint16_t buttons, int slot = 0) {
         InputSample s;
@@ -529,38 +535,38 @@ void chord_checks() {
         auto f = p.poll(0);
         auto g = p.poll(kLeft);
         p.poll(0);
-        auto h = p.poll(kLS);
+        auto h = p.poll(kRS);
         check(!e.next && !f.next && !g.previous && !h.next && !h.previous,
-              "no single button skips");
-        check(p.poll(kLS | kDown).next, "hold LS, tap D-pad Down: next");
-        auto held = p.poll(kLS | kDown);
+              "chord mode: no single button skips");
+        check(p.poll(kRS | kDown).next, "hold RS, tap D-pad Down: next");
+        auto held = p.poll(kRS | kDown);
         check(!held.next && !held.previous, "a held chord fires once");
-        p.poll(kLS);
-        check(p.poll(kLS | kLeft).previous, "hold LS, tap D-pad Left: previous");
-        p.poll(kLS);
-        auto right = p.poll(kLS | kRight);
-        p.poll(kLS);
-        auto up = p.poll(kLS | kUp);
+        p.poll(kRS);
+        check(p.poll(kRS | kLeft).previous, "hold RS, tap D-pad Left: previous");
+        p.poll(kRS);
+        auto right = p.poll(kRS | kRight);
+        p.poll(kRS);
+        auto up = p.poll(kRS | kUp);
         check(!right.next && !right.previous && !up.next && !up.previous,
               "other D-pad directions do nothing by default");
-        p.poll(kLS);
-        auto both = p.poll(kLS | kDown | kLeft);
+        p.poll(kRS);
+        auto both = p.poll(kRS | kDown | kLeft);
         check(!both.next && !both.previous, "both directions at once are ignored");
     }
     {
         Pad p;
         p.poll(0);
-        auto together = p.poll(kLS | kDown);
+        auto together = p.poll(kRS | kDown);
         check(!together.next, "pressing both in the same instant does not count");
         p.poll(0);
         p.poll(kDown);
-        auto late = p.poll(kDown | kLS);
+        auto late = p.poll(kDown | kRS);
         check(!late.next, "the modifier must be held before the tap");
         p.poll(0);
-        p.poll(kLS, 0);
+        p.poll(kRS, 0);
         InputSample s;
         s.focused = true;
-        s.pads[0] = kLS;
+        s.pads[0] = kRS;
         s.pads[1] = kDown;
         check(!p.detector.step(s, p.skip).next, "two controllers cannot form one chord");
     }
@@ -577,11 +583,11 @@ void chord_checks() {
     }
     {
         Pad p;
-        p.poll(kLS);
+        p.poll(kRS);
         InputSample away;
-        away.pads[0] = kLS | kDown;
+        away.pads[0] = kRS | kDown;
         check(!p.detector.step(away, p.skip).next, "no skip without focus");
-        check(!p.poll(kLS | kDown).next, "a chord held when focus returns is ignored");
+        check(!p.poll(kRS | kDown).next, "a chord held when focus returns is ignored");
     }
 
     // Keyboard: simulated key state through the same sampling the mod uses.
@@ -636,12 +642,12 @@ void chord_checks() {
               !parse_hotkey("Ctrl+Ctrl+N", hotkey) && !parse_hotkey("Meta+N", hotkey),
           "bad hotkeys are rejected");
     auto valid = [&](auto change) {
-        SkipOptions s;
+        SkipOptions s = chord_mode();
         change(s);
         return validate_skip_options(s, camera);
     };
     check(valid([](SkipOptions&) {}), "default bindings are valid");
-    check(!valid([](SkipOptions& s) { s.pad_next = "LS"; }) &&
+    check(!valid([](SkipOptions& s) { s.pad_next = "RS"; }) &&
               !valid([](SkipOptions& s) { s.pad_next = "DPadLeft"; }) &&
               !valid([](SkipOptions& s) { s.pad_modifier = "RB"; }) &&
               !valid([](SkipOptions& s) { s.key_next = "Ctrl+B"; }) &&
@@ -649,18 +655,27 @@ void chord_checks() {
           "clashing bindings are rejected");
 
     bridge::PlaybackOptions options;
-    options.skip = {"RS", "DPadRight", "DPadUp", "F7", "None", false, false, 75};
+    options.skip = chord_mode();
+    options.skip.pad_modifier = "LB";
+    options.skip.pad_next = "DPadRight";
+    options.skip.pad_previous = "DPadUp";
+    options.skip.key_next = "F7";
+    options.skip.key_previous = "None";
+    options.skip.media_keys = options.skip.sound = false;
+    options.skip.sound_volume = 75;
     bridge::PlaybackOptions parsed;
     check(bridge::parse_options_json(bridge::options_to_json(options), parsed) &&
-              parsed.skip.pad_modifier == "RS" && parsed.skip.pad_next == "DPadRight" &&
+              parsed.skip.pad_mode == "chord" && parsed.skip.pad_modifier == "LB" &&
+              parsed.skip.pad_next == "DPadRight" &&
               parsed.skip.pad_previous == "DPadUp" && parsed.skip.key_next == "F7" &&
               parsed.skip.key_previous == "None" && !parsed.skip.media_keys &&
               !parsed.skip.sound && parsed.skip.sound_volume == 75,
           "skip settings round-trip through options.json");
-    options.skip.pad_next = "RS";
+    options.skip.pad_next = "LB";
     bridge::PlaybackOptions clash;
     check(bridge::parse_options_json(bridge::options_to_json(options), clash) &&
-              clash.skip.pad_modifier == "LS" && clash.skip.pad_next == "DPadDown" &&
+              clash.skip.pad_mode == "single" && clash.skip.pad_modifier == "RS" &&
+              clash.skip.pad_next == "DPadDown" &&
               clash.skip.sound_volume == 75,
           "clashing bindings in the file fall back to defaults");
 }

@@ -32,4 +32,8 @@ cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\rattle_controller.cpp" ^
   "%BRIDGE%\src\rattle_engine.cpp" "%BRIDGE%\src\transport.cpp" ^
   /link user32.lib ws2_32.lib bcrypt.lib iphlpapi.lib advapi32.lib
+if errorlevel 1 exit /b 1
+rem The stand-in process for the DLL smoke test.
+cl /nologo /std:c++20 /EHsc /O2 /MT /W3 /Fo"%SAFE%\\host.obj" ^
+  /Fe"%SAFE%\\..\dll_host.exe" "%BRIDGE%\..\tests\dll\host.cpp" /link user32.lib
 exit /b %errorlevel%
