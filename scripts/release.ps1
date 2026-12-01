@@ -84,18 +84,18 @@ if ($remoteUrl -and -not (Test-ForkUrl $remoteUrl)) {
     throw "The '$Remote' remote points at $remoteUrl, not $fork. Fix it or version.json."
 }
 
-$gh = Get-Command gh -ErrorAction SilentlyContinue
+$gh = Get-GhPath
 $forkExists = $false
 if (-not $gh) {
     Stop-OrNote 'GitHub CLI (gh) is not installed: winget install --id GitHub.cli, then gh auth login.'
 } else {
     $ErrorActionPreference = 'Continue'
-    & gh auth status *> $null
+    & $gh auth status *> $null
     $signedIn = $LASTEXITCODE -eq 0
     if ($signedIn) {
-        & gh repo view $fork --json name *> $null
+        & $gh repo view $fork --json name *> $null
         $forkExists = $LASTEXITCODE -eq 0
-        & gh release view $tag --repo $fork *> $null
+        & $gh release view $tag --repo $fork *> $null
         $released = $LASTEXITCODE -eq 0
     }
     $ErrorActionPreference = 'Stop'
@@ -165,14 +165,14 @@ if ($DryRun) {
 
 Write-Host '== Publish a draft'
 if (-not $forkExists) {
-    Invoke-Checked gh repo fork $upstream --clone=false --fork-name $forkName
+    Invoke-Checked $gh repo fork $upstream --clone=false --fork-name $forkName
 }
 if (-not $remoteUrl) { Invoke-Checked git -C $Root remote add $Remote $forkUrl }
 if (-not $tagged) { Invoke-Checked git -C $Root tag -a $tag -m $title }
 # Only ever to the fork, signed in as the GitHub CLI is.
-$helper = "!'$($gh.Source -replace '\\', '/')' auth git-credential"
+$helper = "!'$($gh -replace '\\', '/')' auth git-credential"
 $auth = @('-C', $Root, '-c', 'credential.helper=', '-c', "credential.helper=$helper")
 Invoke-Checked git @auth push $Remote "HEAD:refs/heads/$branch"
 Invoke-Checked git @auth push $Remote "refs/tags/$tag"
-Invoke-Checked gh @create
+Invoke-Checked $gh @create
 Write-Host "`nDraft created. Review and publish it at https://github.com/$fork/releases"

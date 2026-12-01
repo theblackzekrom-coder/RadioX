@@ -16,9 +16,8 @@ $branch = $VersionInfo.releaseBranch
 $url = "https://github.com/$fork.git"
 if ($fork -ieq $upstream) { throw 'version.json: forkRepo must not be the upstream repository' }
 
-$gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
-if (-not $gh) { $gh = $env:RADIOX_GH }
-if (-not $gh -or -not (Test-Path $gh)) {
+$gh = Get-GhPath
+if (-not $gh) {
     throw 'GitHub CLI (gh) not found: install it, or set RADIOX_GH to gh.exe.'
 }
 

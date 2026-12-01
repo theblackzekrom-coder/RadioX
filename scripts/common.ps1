@@ -56,6 +56,16 @@ function Get-DependencyPath([string]$Name) {
     Join-Path $Root "..\$Name"
 }
 
+# The GitHub CLI: RADIOX_GH, then PATH, then a portable copy in the user's
+# Programs folder. Null if there is none.
+function Get-GhPath {
+    $candidates = @($env:RADIOX_GH, (Get-Command gh -ErrorAction SilentlyContinue).Source,
+        (Join-Path $env:LOCALAPPDATA 'Programs\gh-portable\bin\gh.exe'))
+    foreach ($path in $candidates) {
+        if ($path -and (Test-Path $path)) { return $path }
+    }
+}
+
 # The ReShade v6.8.0 source tree (headers for the add-on, compiler for the shader).
 function Get-ReShadeSdk {
     $sdk = if ($env:RESHADE_SDK) { $env:RESHADE_SDK } else { Get-DependencyPath 'reshade-sdk' }

@@ -199,15 +199,15 @@ and the bundle. Skipping this step does not block the release.
 If everything above passed (step 11 may be skipped):
 
 - [ ] If you changed anything (for example the default camera order), commit it.
-- [ ] If the GitHub CLI is not set up yet: `winget install --id GitHub.cli` (accept
-      the Windows prompt), then `gh auth login`.
+- [ ] The GitHub CLI is already set up on this PC. On another PC, install it
+      (`winget install --id GitHub.cli`) and run `gh auth login`.
 - [ ] In the repository, with the game closed:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 ```
 
-(Add `-CreateFork` if the RadioX repository does not exist yet.) The script
+The script
 rebuilds, runs all tests, then creates a **draft** release. Review it on GitHub,
 check the checksum, and publish it yourself.
 
