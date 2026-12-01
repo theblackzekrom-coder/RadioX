@@ -72,8 +72,8 @@ For screen shake it keeps an existing ReShade. If there is none, it downloads th
 official ReShade 6.8.0 setup **with add-on support** from
 [reshade.me](https://reshade.me), checks its SHA-256 and runs it for the game.
 ReShade is not part of this download, and its add-on version is meant for
-single-player games only. Then open ReShade in game (Home) and enable
-**BassShake**.
+single-player games only. The installer also enables the **BassShake** effect in your
+ReShade preset.
 
 Keep the extracted folder if you want to update or remove with the app, or turn
 on **Start with Windows**.
@@ -158,7 +158,8 @@ it. It only talks to the mod on this PC.
 
 ## Now Playing HUD
 
-A strip left of the speedometer with title, artist, album art and a progress bar.
+A small slanted strip left of the speedometer, in the style of the game's own
+headings: album art, title, artist and a progress bar, with no box around it.
 
 - **Off**, **On track change** (default, for 6 seconds) or **Always**.
 - Position presets with offsets, size, opacity and accent colour, in the app or
@@ -263,8 +264,14 @@ Optional recorded layers: WAV files (16/24-bit or float, up to 10 s) named
 `dash.wav`, `mirror_left.wav` or `mirror_right.wav` in `radiox\rattles\`.
 Resonance, threshold and decay are in `radiox\rattle.json`.
 
-**Screen shake** is off until you switch it on, and needs the files in
-`optional\bass-shake` (see the README there).
+**Screen shake** shakes the car's glass, the mirrors and the screen edges with
+the bass. It needs ReShade with add-on support: the install page sets it up and
+enables the effect (or see `optional\bass-shake`). It is on by default and does
+nothing without ReShade. The window areas are placed by camera, not detected per
+car; adjust them in ReShade's BassShake settings if they miss.
+
+The rattle follows the bass of whatever is playing: quiet sources are raised
+automatically.
 
 ## Dashboard
 

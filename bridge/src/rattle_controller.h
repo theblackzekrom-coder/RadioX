@@ -93,7 +93,8 @@ private:
     mutable std::mutex mutex_;
     bool enabled_ = true;
     int deadening_ = 45;       // percent; the default is a moderate rattle
-    std::atomic<bool> shake_{false};  // opt-in
+    // On by default: it only shows where the ReShade add-on is installed.
+    std::atomic<bool> shake_{true};
     std::atomic<bool> suppressed_{false};
     enum class CameraMode { Auto, Interior, Exterior };
     CameraMode camera_mode_ = CameraMode::Auto;

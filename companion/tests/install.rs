@@ -233,6 +233,14 @@ fn another_dxgi_dll_is_not_overwritten() {
 }
 
 #[test]
+fn the_effect_is_switched_on_once() {
+    let on = with_technique("Techniques=Levels@Levels.fx\r\n[Levels.fx]\r\nx=1\r\n");
+    assert!(on.starts_with("Techniques=Levels@Levels.fx,BassShake@BassShake.fx\r\n"));
+    assert_eq!(with_technique(&on), on);
+    assert_eq!(with_technique(""), "Techniques=BassShake@BassShake.fx\r\n");
+}
+
+#[test]
 fn shader_path() {
     assert_eq!(
         with_shader_path(""),

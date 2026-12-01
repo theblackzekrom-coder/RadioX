@@ -1,5 +1,8 @@
 # RadioX in-game test checklist – 1.0.0-rc2
 
+**Redone since that run, check again:** the smaller HUD, bass sensitivity and the
+window shake.
+
 **Already seen working once** (1 December 2026, FH5 Steam, ReShade on, HDR
 display, Tidal): install over spotify-radio from the app, startup without safe
 mode, radio audio, the HUD in Always mode with album art and progress beside the

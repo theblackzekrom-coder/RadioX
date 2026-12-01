@@ -315,6 +315,34 @@ pub fn with_shader_path(ini: &str) -> String {
     lines.join("\r\n") + "\r\n"
 }
 
+/// The preset with BassShake added to its enabled effects.
+pub fn with_technique(preset: &str) -> String {
+    const NAME: &str = "BassShake@BassShake.fx";
+    let mut lines: Vec<String> = preset.lines().map(str::to_string).collect();
+    match lines.iter_mut().find(|l| l.starts_with("Techniques=")) {
+        Some(line) => {
+            if !line.contains(NAME) {
+                if !line.ends_with('=') {
+                    line.push(',');
+                }
+                line.push_str(NAME);
+            }
+        }
+        // Settings before the first section belong to the preset itself.
+        None => lines.insert(0, format!("Techniques={NAME}")),
+    }
+    lines.join("\r\n") + "\r\n"
+}
+
+/// The preset file ReShade.ini points at.
+fn preset_name(ini: &str) -> String {
+    ini.lines()
+        .find_map(|l| l.strip_prefix("PresetPath="))
+        .map(|p| p.trim().trim_start_matches(".\\").to_string())
+        .filter(|p| !p.is_empty() && !p.contains(':') && !p.contains(".."))
+        .unwrap_or_else(|| "ReShadePreset.ini".to_string())
+}
+
 /// Screen shake: ReShade (only if there is none), the add-on and the shader.
 pub fn install_shake(
     payload: &Path,
@@ -376,9 +404,17 @@ pub fn install_shake(
     let changed = with_shader_path(&text);
     if changed.lines().ne(text.lines()) {
         writer.claim("ReShade.ini")?;
-        fs::write(&ini, changed).map_err(|e| format!("Cannot write ReShade.ini: {e}"))?;
+        fs::write(&ini, &changed).map_err(|e| format!("Cannot write ReShade.ini: {e}"))?;
     }
-    notes.push("In game, open ReShade (Home) and enable BassShake.".into());
+    let preset = preset_name(&changed);
+    let path = game.join(&preset);
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let enabled = with_technique(&text);
+    if enabled.lines().ne(text.lines()) {
+        writer.claim(&preset)?;
+        fs::write(&path, enabled).map_err(|e| format!("Cannot write {preset}: {e}"))?;
+    }
+    notes.push("BassShake is switched on in your ReShade preset.".into());
     Ok(notes.join(" "))
 }
 

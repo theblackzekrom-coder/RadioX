@@ -22,8 +22,8 @@ await run(async () => {
   check(await js(`document.querySelectorAll('.rattle-panel li').length`) === 8, 'eight emitters listed');
 
   let first = await api();
-  check(first.enabled === true && first.deadening === 45 && first.shake === false,
-    'defaults: rattle on and moderate, screen shake off');
+  check(first.enabled === true && first.deadening === 45 && first.shake === true,
+    'defaults: rattle on and moderate, screen shake on');
   await js(`document.querySelector('.rattle-panel .switch input').click()`);
   await sleep(500);
   check((await api()).enabled === false, 'enable switch reaches the mod');
@@ -32,10 +32,10 @@ await run(async () => {
   check((await api()).enabled === true, 'and back on');
   await js(`document.querySelector('.rattle-panel [data-key="shake"]').click()`);
   await sleep(500);
-  check((await api()).shake === true, 'screen shake can be switched on');
+  check((await api()).shake === false, 'screen shake can be switched off');
   await js(`document.querySelector('.rattle-panel [data-key="shake"]').click()`);
   await sleep(500);
-  check((await api()).shake === false, 'and off');
+  check((await api()).shake === true, 'and on');
   await js(`(() => { const r = document.querySelector('.rattle-panel input[type=range]');
     r.value = 40; r.dispatchEvent(new Event('input', {bubbles:true})); r.dispatchEvent(new Event('change', {bubbles:true})); })()`);
   await sleep(500);

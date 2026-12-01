@@ -1,5 +1,5 @@
-// BassShake: jitters the mirrors and screen edges while the radio mod's Car
-// Audio emitters rattle. Needs RadioXRattle.addon64 for live data; use
+// BassShake: shakes the car windows, mirrors and screen edges while the radio
+// mod's Car Audio emitters rattle. Needs RadioXRattle.addon64 for live data; use
 // "Preview" to set it up without the add-on.
 
 #include "ReShade.fxh"
@@ -10,11 +10,45 @@ uniform float4 RattleSide < source = "sr_rattle_side"; >;  // doors L/R, mirrors
 uniform float4 RattleInfo < source = "sr_rattle_info"; >;  // exterior, bass Hz, live
 
 uniform int FrameCount < source = "framecount"; >;
+uniform float Timer < source = "timer"; >;
 
 uniform float Strength <
     ui_type = "slider"; ui_min = 0.0; ui_max = 20.0;
     ui_label = "Shake distance (pixels at 1080p)";
-> = 4.0;
+> = 7.0;
+
+// Window areas as screen fractions. The chase camera keeps every car in the
+// same place, and from inside the glass is the top and sides of the picture, so
+// the defaults fit any car; fine-tune them per taste.
+uniform float WindowStrength <
+    ui_type = "slider"; ui_min = 0.0; ui_max = 3.0;
+    ui_category = "Windows";
+    ui_label = "Window shake";
+> = 1.4;
+
+uniform float4 ChaseWindow <
+    ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_step = 0.001;
+    ui_category = "Windows";
+    ui_label = "Chase camera: the car's glass (x, y, width, height)";
+> = float4(0.385, 0.545, 0.230, 0.215);
+
+uniform float4 Windscreen <
+    ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_step = 0.001;
+    ui_category = "Windows";
+    ui_label = "Inside: windscreen";
+> = float4(0.200, 0.080, 0.600, 0.420);
+
+uniform float4 LeftWindow <
+    ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_step = 0.001;
+    ui_category = "Windows";
+    ui_label = "Inside: left window";
+> = float4(0.000, 0.150, 0.170, 0.450);
+
+uniform float4 RightWindow <
+    ui_type = "slider"; ui_min = 0.0; ui_max = 1.0; ui_step = 0.001;
+    ui_category = "Windows";
+    ui_label = "Inside: right window";
+> = float4(0.830, 0.150, 0.170, 0.450);
 
 uniform float EdgeStrength <
     ui_type = "slider"; ui_min = 0.0; ui_max = 2.0;
@@ -47,7 +81,7 @@ uniform float4 RearViewRect <
 
 uniform bool ShowRects <
     ui_category = "Setup";
-    ui_label = "Outline the mirror rectangles";
+    ui_label = "Outline the window and mirror areas";
 > = false;
 
 uniform float Preview <
@@ -85,6 +119,22 @@ float2 MirrorOffset(float2 uv, float4 r, float amount, float seed, float2 pixels
     return (moved - uv) * fade;
 }
 
+// A pane of glass flexing: a travelling ripple plus jitter, soft at the border.
+// Returns the offset in xy and the pane's strength here in z.
+float3 Pane(float2 uv, float4 r, float amount, float seed, float2 pixels)
+{
+    if (amount <= 0.0 || !InRect(uv, r))
+        return float3(0.0, 0.0, 0.0);
+    float2 local = (uv - r.xy) / r.zw;
+    float2 border = min(local, 1.0 - local);
+    float fade = smoothstep(0.0, 0.18, border.x) * smoothstep(0.0, 0.18, border.y);
+    float2 wave = float2(sin(local.y * 38.0 + Timer * 0.11 + seed),
+                         sin(local.x * 29.0 - Timer * 0.13 + seed));
+    float2 moved = (wave * 0.9 + Jitter(seed) * 0.8) * pixels;
+    float strength = fade * amount * WindowStrength;
+    return float3(moved * strength, strength);
+}
+
 float Outline(float2 uv, float4 r)
 {
     if (!InRect(uv, r))
@@ -120,18 +170,44 @@ float4 BassShakePS(float4 position : SV_Position, float2 uv : TEXCOORD) : SV_Tar
                                31.0, pixels);
     }
 
+    // Windows answer to the glass and to whatever else the bass is shaking.
+    float bass = max(rear.z, 0.85 * max(max(rear.x, rear.y), max(side.x, side.y)));
+    float3 glass = float3(0.0, 0.0, 0.0);
+    if (RattleInfo.x > 0.5 && Preview <= 0.0)
+    {
+        glass = Pane(uv, ChaseWindow, bass, 3.0, pixels);
+    }
+    else
+    {
+        glass += Pane(uv, Windscreen, bass, 5.0, pixels * 0.7);
+        glass += Pane(uv, LeftWindow, max(bass, side.x), 7.0, pixels);
+        glass += Pane(uv, RightWindow, max(bass, side.y), 9.0, pixels);
+    }
+    offset += glass.xy;
+
     float4 color = tex2D(ReShade::BackBuffer, uv + offset);
+    // A faint double image and glint, so the vibration reads on screen.
+    if (glass.z > 0.0)
+    {
+        float4 ghost = tex2D(ReShade::BackBuffer, uv - glass.xy);
+        color.rgb = lerp(color.rgb, ghost.rgb, saturate(glass.z * 0.35));
+        color.rgb += 0.045 * saturate(glass.z) * saturate(sin(uv.y * 160.0 + Timer * 0.06));
+    }
     if (ShowRects)
     {
         float line_ = max(Outline(uv, MirrorLeftRect),
                           max(Outline(uv, MirrorRightRect), Outline(uv, RearViewRect)));
+        line_ = max(line_, RattleInfo.x > 0.5
+            ? Outline(uv, ChaseWindow)
+            : max(Outline(uv, Windscreen),
+                  max(Outline(uv, LeftWindow), Outline(uv, RightWindow))));
         color.rgb = lerp(color.rgb, float3(1.0, 0.2, 0.8), line_);
     }
     return color;
 }
 
 technique BassShake <
-    ui_tooltip = "Shakes mirrors and screen edges with the radio mod's bass rattle.";
+    ui_tooltip = "Shakes windows, mirrors and screen edges with the radio mod's bass rattle.";
 >
 {
     pass

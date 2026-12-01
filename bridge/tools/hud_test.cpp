@@ -306,12 +306,12 @@ void timing_checks() {
     }
     hud::Settings p;
     const auto full = hud::layout(1920, 1080, p);
-    check(full.box.width == 420 && full.box.height == 76 &&
-              full.box.x + 420 == 1920 - 475 && full.box.y + 76 == 1080 - 49,
+    check(full.box.width == 300 && full.box.height == 52 &&
+              full.box.x + 300 == 1920 - 475 && full.box.y + 52 == 1080 - 49,
           "default: left of the speedometer, near the bottom");
-    check(hud::layout(3840, 2160, p).box.width == 840, "scales with the picture height");
+    check(hud::layout(3840, 2160, p).box.width == 600, "scales with the picture height");
     p.scale = 150;
-    check(hud::layout(1920, 1080, p).box.width == 630, "scales with the setting");
+    check(hud::layout(1920, 1080, p).box.width == 450, "scales with the setting");
     p = {};
     p.position = "top-left";
     p.offset_x = 10;
@@ -378,8 +378,8 @@ void text_checks(const std::filesystem::path& out) {
         {"emoji", utf8(u8"Fire \U0001F525 \u2764\uFE0F \U0001F34E")},
     };
     hud::Frame frame;
-    frame.width = 420;
-    frame.height = 76;
+    frame.width = 300;
+    frame.height = 52;
     frame.accent = 0xffffff;
     std::vector<uint32_t> pixels;
     for (const auto& s : scripts) {
@@ -389,9 +389,9 @@ void text_checks(const std::filesystem::path& out) {
         frame.artist = s.text;
         frame.progress = 0.5f;
         renderer.render(frame, pixels);
-        check(ink(pixels, 420, 20, 400, 10, 36) > 80, std::string(s.name) + ": text is drawn");
+        check(ink(pixels, 300, 16, 288, 6, 25) > 60, std::string(s.name) + ": text is drawn");
         if (!out.empty()) {
-            save_picture(out / (std::string(s.name) + ".bmp"), pixels, 420, 76);
+            save_picture(out / (std::string(s.name) + ".bmp"), pixels, 300, 52);
         }
     }
     check(red(pixels) > 20, "emoji are drawn in colour");
@@ -402,9 +402,9 @@ void text_checks(const std::filesystem::path& out) {
     frame.title = std::string(300, 'W');
     frame.artist = "a";
     renderer.render(frame, pixels);
-    check(ink(pixels, 420, 408, 420, 8, 38) == 0, "a long title stays inside the panel");
-    check(ink(pixels, 420, 330, 406, 10, 36) > 40, "and fills the line up to the ellipsis");
-    if (!out.empty()) save_picture(out / "long.bmp", pixels, 420, 76);
+    check(ink(pixels, 300, 292, 300, 6, 25) == 0, "a long title stays inside the panel");
+    check(ink(pixels, 300, 230, 289, 6, 25) > 40, "and fills the line up to the ellipsis");
+    if (!out.empty()) save_picture(out / "long.bmp", pixels, 300, 52);
 
     frame.title = "Title";
     frame.progress.reset();
@@ -412,12 +412,12 @@ void text_checks(const std::filesystem::path& out) {
     const auto without = pixels;
     frame.progress = 1.0f;
     renderer.render(frame, pixels);
-    check(ink(without, 420, 40, 400, 63, 67) == 0 && ink(pixels, 420, 40, 400, 63, 67) > 800,
+    check(ink(without, 300, 30, 280, 43, 46) == 0 && ink(pixels, 300, 30, 280, 43, 46) > 500,
           "the bar is drawn only when there is progress");
     frame.art = {1, 2, 3, 4};  // not an image
     frame.art_key = "broken";
     renderer.render(frame, pixels);
-    check(ink(pixels, 420, 20, 400, 10, 36) > 20, "broken artwork is ignored");
+    check(ink(pixels, 300, 16, 288, 6, 25) > 20, "broken artwork is ignored");
     // The art tile: a placeholder without a picture, the picture with one.
     frame.art.clear();
     frame.art_key.clear();
@@ -430,10 +430,10 @@ void text_checks(const std::filesystem::path& out) {
     frame.accent = 0xff2a7f;
     renderer.render(frame, pixels);
     // The tile's corner takes the accent, and the text moves right to make room.
-    const uint32_t tile = pixels[20 * 420 + 22];
-    check(tile != bare[20 * 420 + 22] && ((tile >> 16) & 255) > ((tile >> 8) & 255) + 30,
+    const uint32_t tile = pixels[12 * 300 + 17];
+    check(tile != bare[12 * 300 + 17] && ((tile >> 16) & 255) > ((tile >> 8) & 255) + 30,
           "art on without a picture draws a placeholder");
-    if (!out.empty()) save_picture(out / "art-placeholder.bmp", pixels, 420, 76);
+    if (!out.empty()) save_picture(out / "art-placeholder.bmp", pixels, 300, 52);
     {
         std::ifstream picture(std::filesystem::path(__FILE__).parent_path() / ".." / ".." /
                                   "docs" / "branding" / "icon-256.png",
@@ -446,16 +446,16 @@ void text_checks(const std::filesystem::path& out) {
             frame.artist = "Artist";
             renderer.render(frame, pixels);
             check(pixels != with_placeholder, "album art is drawn in the tile");
-            if (!out.empty()) save_picture(out / "art-picture.bmp", pixels, 420, 76);
+            if (!out.empty()) save_picture(out / "art-picture.bmp", pixels, 300, 52);
         }
     }
     frame.art_slot = false;
     frame.scale = 2.0f;
-    frame.width = 840;
-    frame.height = 152;
+    frame.width = 600;
+    frame.height = 104;
     renderer.render(frame, pixels);
-    check(pixels.size() == 840u * 152 && (pixels[0] >> 24) == 0 &&
-              (pixels[152 / 2 * 840 + 800] >> 24) > 150, "scaled; corners stay transparent");
+    check(pixels.size() == 600u * 104 && (pixels[0] >> 24) == 0 &&
+              (pixels[104 / 2 * 600 + 40] >> 24) > 150, "scaled; corners stay transparent");
 }
 
 // ---- the overlay window ------------------------------------------------------------

@@ -148,8 +148,11 @@ struct Renderer::Impl {
 
     ComPtr<IDWriteTextFormat> format(float size, DWRITE_FONT_WEIGHT weight) {
         ComPtr<IDWriteTextFormat> out;
-        check(write->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
-                                      DWRITE_FONT_STRETCH_NORMAL, size, L"", &out),
+        // Windows' condensed face, slanted like the game's headings. Other
+        // scripts and emoji come from font fallback.
+        check(write->CreateTextFormat(L"Bahnschrift", nullptr, weight,
+                                      DWRITE_FONT_STYLE_OBLIQUE,
+                                      DWRITE_FONT_STRETCH_SEMI_CONDENSED, size, L"", &out),
               "CreateTextFormat");
         out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         ComPtr<IDWriteInlineObject> ellipsis;
@@ -207,8 +210,8 @@ Renderer::Renderer() : impl_(std::make_unique<Impl>()) {
     check(i.d2d->CreateDCRenderTarget(&properties, &i.target), "CreateDCRenderTarget");
     i.dc = ::CreateCompatibleDC(nullptr);
     if (!i.dc) throw std::runtime_error("CreateCompatibleDC failed");
-    i.title_format = i.format(21.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    i.artist_format = i.format(16.0f, DWRITE_FONT_WEIGHT_NORMAL);
+    i.title_format = i.format(19.0f, DWRITE_FONT_WEIGHT_BOLD);
+    i.artist_format = i.format(13.0f, DWRITE_FONT_WEIGHT_NORMAL);
 }
 
 Renderer::~Renderer() {
@@ -244,54 +247,90 @@ void Renderer::render(const Frame& f, std::vector<uint32_t>& pixels) {
 
     ComPtr<ID2D1SolidColorBrush> brush;
     i.target->BeginDraw();
-    // Everything is laid out in the 420 x 76 design space.
+    // Everything is laid out in the 300 x 52 design space. No box: a shade that
+    // fades out behind the text, a slanted accent and shadowed lettering.
     i.target->SetTransform(D2D1::Matrix3x2F::Scale(f.scale, f.scale));
     i.target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    check(i.target->CreateSolidColorBrush(colour(0x10071c, 0.88f), &brush), "brush");
-    const D2D1_ROUNDED_RECT panel{D2D1::RectF(0, 0, kDesignWidth, kDesignHeight), 12, 12};
-    i.target->FillRoundedRectangle(panel, brush.Get());
+    check(i.target->CreateSolidColorBrush(colour(0x0b0514), &brush), "brush");
+
+    // A filled parallelogram leaning like the game's tabs.
+    auto slant = [&](float x, float top, float width, float bottom, float lean,
+                     ID2D1Brush* with) {
+        ComPtr<ID2D1PathGeometry> shape;
+        ComPtr<ID2D1GeometrySink> sink;
+        check(i.d2d->CreatePathGeometry(&shape), "geometry");
+        check(shape->Open(&sink), "geometry sink");
+        sink->BeginFigure({x + lean, top}, D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLine({x + lean + width, top});
+        sink->AddLine({x + width, bottom});
+        sink->AddLine({x, bottom});
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        check(sink->Close(), "geometry close");
+        i.target->FillGeometry(shape.Get(), with);
+    };
+    {
+        const D2D1_GRADIENT_STOP stops[] = {{0.0f, colour(0x0b0514, 0.78f)},
+                                            {0.6f, colour(0x0b0514, 0.55f)},
+                                            {1.0f, colour(0x0b0514, 0.0f)}};
+        ComPtr<ID2D1GradientStopCollection> list;
+        ComPtr<ID2D1LinearGradientBrush> shade;
+        check(i.target->CreateGradientStopCollection(stops, 3, &list), "gradient");
+        check(i.target->CreateLinearGradientBrush(
+                  D2D1::LinearGradientBrushProperties({0, 0}, {kDesignWidth, 0}), list.Get(),
+                  &shade),
+              "gradient brush");
+        slant(2, 3, kDesignWidth - 10, kDesignHeight - 3, 8, shade.Get());
+    }
     brush->SetColor(colour(f.accent));
-    i.target->FillRoundedRectangle({D2D1::RectF(6, 12, 10, kDesignHeight - 12), 2, 2},
-                                   brush.Get());
-    float left = 20;
-    const D2D1_RECT_F tile = D2D1::RectF(18, 8, 78, 68);
+    slant(0, 3, 4, kDesignHeight - 3, 8, brush.Get());
+
+    float left = 16;
+    const D2D1_RECT_F tile = D2D1::RectF(14, 8, 50, 44);
     if (i.art) {
         i.target->DrawBitmap(i.art.Get(), tile);
-        left = 90;
+        i.target->DrawRectangle(tile, brush.Get(), 1.0f);
+        left = 58;
     } else if (f.art_slot) {
         // Players without artwork still get a tile: a note on the accent colour.
-        brush->SetColor(colour(f.accent, 0.35f));
-        i.target->FillRoundedRectangle({tile, 6, 6}, brush.Get());
+        brush->SetColor(colour(f.accent, 0.40f));
+        i.target->FillRectangle(tile, brush.Get());
         brush->SetColor(colour(0xffffff));
-        i.target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(40, 49), 7, 5.5f), brush.Get());
-        i.target->FillRectangle(D2D1::RectF(44.5f, 22, 47.5f, 49), brush.Get());
-        i.target->DrawLine(D2D1::Point2F(46, 23.5f), D2D1::Point2F(58, 31), brush.Get(), 4.0f);
-        left = 90;
+        i.target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(28, 34), 4.5f, 3.5f), brush.Get());
+        i.target->FillRectangle(D2D1::RectF(30.5f, 17, 32.5f, 34), brush.Get());
+        i.target->DrawLine(D2D1::Point2F(31.5f, 18), D2D1::Point2F(39, 23), brush.Get(), 2.5f);
+        left = 58;
     }
-    const float right = kDesignWidth - 14;
-    auto line = [&](const std::string& text, IDWriteTextFormat* format, float top,
+    const float right = kDesignWidth - 12;
+    auto line = [&](std::wstring wide, IDWriteTextFormat* format, float top,
                     float height, uint32_t rgb) {
-        const std::wstring wide = widen(text);
         if (wide.empty()) return;
-        brush->SetColor(colour(rgb));
-        // windows.h renames DrawText the same way in d2d1.h and here.
-        i.target->DrawText(wide.c_str(), static_cast<UINT32>(wide.size()), format,
-                            D2D1::RectF(left, top, right, top + height), brush.Get(),
-                            static_cast<D2D1_DRAW_TEXT_OPTIONS>(
-                                D2D1_DRAW_TEXT_OPTIONS_CLIP |
-                                D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT));
+        auto draw = [&](float dx, float dy, D2D1_COLOR_F with, D2D1_DRAW_TEXT_OPTIONS options) {
+            brush->SetColor(with);
+            // windows.h renames DrawText the same way in d2d1.h and here.
+            i.target->DrawText(wide.c_str(), static_cast<UINT32>(wide.size()), format,
+                                D2D1::RectF(left + dx, top + dy, right + dx, top + height + dy),
+                                brush.Get(), options);
+        };
+        // A hard shadow keeps white readable over bright road and sky.
+        draw(1.2f, 1.2f, colour(0x000000, 0.75f), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        draw(0, 0, colour(rgb),
+             static_cast<D2D1_DRAW_TEXT_OPTIONS>(D2D1_DRAW_TEXT_OPTIONS_CLIP |
+                                                 D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT));
     };
     const bool bar = f.progress.has_value();
-    const float shift = bar ? 0.0f : 6.0f;
-    line(f.title, i.title_format.Get(), 8 + shift, 30, 0xffffff);
-    line(f.artist, i.artist_format.Get(), 37 + shift, 22, 0xd6c8e6);
+    const float shift = bar ? 0.0f : 3.0f;
+    std::wstring title = widen(f.title);
+    // Headings in the game are capitals.
+    if (!title.empty()) ::CharUpperBuffW(title.data(), static_cast<DWORD>(title.size()));
+    line(std::move(title), i.title_format.Get(), 5 + shift, 24, 0xffffff);
+    line(widen(f.artist), i.artist_format.Get(), 25 + shift, 17, 0xe4d7f5);
     if (bar) {
-        brush->SetColor(colour(0xffffff, 0.18f));
-        i.target->FillRoundedRectangle({D2D1::RectF(left, 63, right, 67), 2, 2}, brush.Get());
-        const float end = left + (right - left) * std::clamp(*f.progress, 0.0f, 1.0f);
-        if (end > left + 0.5f) {
+        brush->SetColor(colour(0xffffff, 0.22f));
+        slant(left, 43, right - left - 2, 46, 2, brush.Get());
+        const float length = (right - left - 2) * std::clamp(*f.progress, 0.0f, 1.0f);
+        if (length > 0.5f) {
             brush->SetColor(colour(f.accent));
-            i.target->FillRoundedRectangle({D2D1::RectF(left, 63, end, 67), 2, 2}, brush.Get());
+            slant(left, 43, length, 46, 2, brush.Get());
         }
     }
     check(i.target->EndDraw(), "EndDraw");

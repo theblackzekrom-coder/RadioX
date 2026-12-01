@@ -148,6 +148,15 @@ void engine_checks() {
         check(r.peak_activity[DoorL] == 0, "quiet bass stays under the threshold");
     }
     {
+        // Music at radio volume: far below the fixed thresholds on its own.
+        Engine e;
+        e.set_enabled(true);
+        const Result r = run_tone(e, 62, 0.07f, 0.07f, 3);
+        check(r.peak_activity[Plate] > 0.5f, "modest bass is raised enough to rattle");
+        const Result tail = run_tone(e, 62, 0, 0, 3);
+        check(tail.end_activity[Plate] == 0, "and silence is not amplified");
+    }
+    {
         Engine e;
         e.set_enabled(true);
         const Result r = run_tone(e, 72, 0.6f, 0.0f, 2);

@@ -9,6 +9,9 @@ support**, which ReShade itself intends for offline use.
 
 ## Install
 
+The RadioX app's install page does all of this, including enabling the effect.
+By hand:
+
 1. Install ReShade (the add-on support version) for your game, following
    ReShade's own instructions.
 2. Close the game.
@@ -18,6 +21,13 @@ support**, which ReShade itself intends for offline use.
 5. Start the game. In the radio dashboard open **Car Audio** and switch on
    **Screen shake**.
 6. Open the ReShade overlay and enable the **BassShake** effect.
+
+## Windows
+
+The glass areas work without setup: the chase camera keeps every car in the same
+place, and inside views use the top and sides of the picture. In the BassShake
+settings, tick **Outline the window and mirror areas** to see them, and adjust
+**Window shake** for strength.
 
 ## Set up the mirrors
 

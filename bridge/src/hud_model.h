@@ -81,8 +81,8 @@ struct Layout {
     float scale = 1.0f; // from the 420 x 76 design size
 };
 
-inline constexpr int kDesignWidth = 420;
-inline constexpr int kDesignHeight = 76;
+inline constexpr int kDesignWidth = 300;
+inline constexpr int kDesignHeight = 52;
 
 // Where the strip goes in a game picture of that size. Always inside it.
 Layout layout(int width, int height, const Settings& settings);

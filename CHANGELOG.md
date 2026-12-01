@@ -22,6 +22,12 @@ Second release candidate. Please report problems with a debug bundle.
 
 ### Changed
 
+- **Screen shake** now shakes the car's windows in chase and inside views, is on
+  by default where ReShade is set up, and the installer enables the effect.
+- The rattle adapts to quiet sources; before, captured music often stayed under
+  its thresholds and nothing moved.
+- The Now Playing HUD is smaller and slanted like the game's headings, with no
+  panel.
 - **Any app** (in Auto) is the default source on a new install.
 - Spotify is shown as **Spotify Connect**.
 - Building needs a Rust toolchain.

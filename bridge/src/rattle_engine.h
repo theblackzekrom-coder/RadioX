@@ -112,6 +112,9 @@ private:
 
     std::array<EmitterParams, kEmitterCount> params_;
     std::array<Voice, kEmitterCount> voices_;
+    // How loud the bass currently runs, so quiet sources still move things.
+    Biquad bass_, bass_steeper_;
+    float bass_peak_ = 0, full_peak_ = 0;
     std::array<std::atomic<float>, kEmitterCount> activity_{};
     std::array<std::atomic<float>, kEmitterCount> frequency_{};
 
