@@ -75,7 +75,11 @@ impl App {
             let result = work(client);
             let _ = window.upgrade_in_event_loop(move |window| match result {
                 Ok(value) => then(&window, value),
-                Err(error) => window.set_message(error.to_string().into()),
+                // Once disconnected, the connection screen says it all.
+                Err(error) if window.get_connected() => {
+                    window.set_message(error.to_string().into());
+                }
+                Err(_) => {}
             });
         }));
     }
@@ -733,6 +737,7 @@ pub fn run() {
                     }
                     Event::Disconnected => {
                         w.set_connected(false);
+                        w.set_message("".into());
                         STATE.with_borrow_mut(|s| {
                             s.live = None;
                             s.artwork_key.clear();
@@ -834,6 +839,7 @@ pub fn run() {
         let live = live.clone();
         let mut ticks = 0u32;
         let mut watch = GameWatch::default();
+        let mut was_visible = false;
         ticker.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(500),
@@ -863,8 +869,15 @@ pub fn run() {
                         GameAction::None => {}
                     }
                 }
+                let returned = visible && !was_visible;
+                was_visible = visible;
                 if !visible {
                     return;
+                }
+                if returned {
+                    // Catch up on what arrived while nothing was being drawn.
+                    draw(&app);
+                    app.refresh();
                 }
                 if w.get_playing() {
                     draw(&app);
@@ -881,7 +894,6 @@ pub fn run() {
             },
         );
     }
-    // Showing again redraws at once.
     if !(flag("--tray") && has_tray) {
         show_window(&window);
     }

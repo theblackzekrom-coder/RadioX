@@ -81,6 +81,12 @@ Invoke-Test 'app-resources' {
         -Seconds 40 -Out (Join-Path $output 'app')
 }
 
+# The app's buttons, tray, single instance and start with the game.
+Invoke-Test 'app-behaviour' {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'testsppehaviour.ps1') `
+        -Out (Join-Path $output 'app-behaviour')
+}
+
 # The built version.dll itself, in a stand-in process in a temporary folder.
 Invoke-Test 'dll-smoke' {
     & node (Join-Path $Root 'tests\dll\smoke.mjs') (Join-Path $output 'dll')

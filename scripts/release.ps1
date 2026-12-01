@@ -50,7 +50,7 @@ if (Get-GitOutput status --porcelain) {
     throw 'The working tree is not clean. Commit or stash your changes first.'
 }
 $current = Get-GitOutput branch --show-current
-if ($current -ne $branch) { throw "Check out $branch first (now on '$current')." }
+if ($current -ne $branch) { Stop-OrNote "Check out $branch first (now on '$current')." }
 $head = Get-GitOutput rev-parse HEAD
 
 $changelog = Get-Content -Raw -Encoding UTF8 (Join-Path $Root 'CHANGELOG.md')
