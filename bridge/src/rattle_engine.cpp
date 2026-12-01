@@ -33,7 +33,7 @@ constexpr float kExteriorLowpassHz = 1800.0f;
 constexpr float kDrive = 3.0f;
 constexpr float kMaxBoost = 24.0f;
 constexpr float kBandGate = 0.012f;
-constexpr float kBandShare = 0.12f;
+constexpr float kBandShare = 0.18f;
 
 float soft_limit(float x) {
     constexpr float knee = 0.98f, range = 0.0195f;
