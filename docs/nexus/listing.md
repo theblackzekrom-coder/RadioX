@@ -3,20 +3,20 @@
 | Field | Value |
 | --- | --- |
 | Game | Forza Horizon 5 |
-| Name | spotify-radio – Tidal & Car Audio Edition |
+| Name | RadioX |
 | Version | 1.0.0-rc1 (match `version.json`) |
 | Summary | `summary.txt` (350 characters at most) |
 | Description | `description.bbcode` |
 | Suggested category | Audio. Check the categories the FH5 page currently offers; use Utilities or Miscellaneous if there is no Audio. |
 | Suggested tags | Audio, Music, Radio, Utility, Single-player, Quality of Life |
 | File | the zip from the GitHub release, as the main file |
-| Source link | https://github.com/theblackzekrom-coder/FH6-Spotify-Radio |
+| Source link | https://github.com/theblackzekrom-coder/RadioX |
 
 ## Requirements to list
 
 - Forza Horizon 5 (PC)
 - Windows 10 version 2004 or newer, or Windows 11 (64-bit)
-- Tidal desktop app and/or Spotify Premium
+- Any music player, the Tidal app, or Spotify Premium
 - Optional: ReShade with full add-on support (screen shake only) – external,
   not included
 

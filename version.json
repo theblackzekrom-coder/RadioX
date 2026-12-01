@@ -1,10 +1,23 @@
 {
   "version": "1.0.0-rc1",
-  "name": "spotify-radio – Tidal & Car Audio Edition",
-  "slug": "spotify-radio-tidal-car-audio",
-  "forkRepo": "theblackzekrom-coder/FH6-Spotify-Radio",
+  "name": "RadioX",
+  "slug": "radiox",
+  "description": "Play any music app through the Forza Horizon radio: one-button skip, bass rattle, phone dashboard. Single-player only. Forked from matkhl/FH6-Spotify-Radio.",
+  "topics": [
+    "forza-horizon-5",
+    "forza-horizon",
+    "game-mod",
+    "radio",
+    "music",
+    "tidal",
+    "spotify",
+    "windows",
+    "cpp",
+    "svelte"
+  ],
+  "forkRepo": "theblackzekrom-coder/RadioX",
   "upstreamRepo": "matkhl/FH6-Spotify-Radio",
-  "releaseBranch": "feature/bass-rattle",
+  "releaseBranch": "main",
   "libraries": {
     "librespotclib": "85a8d175897356186fe0fcb5dc99a6eb8874db7c",
     "airplayclib": "fe832c7885753f0d84eefc01b39b91c33b0b6358"

@@ -36,9 +36,29 @@ function Invoke-VcCommand([string]$CommandLine) {
     } finally { Remove-Item -Force $script -ErrorAction SilentlyContinue }
 }
 
+# A dependency cloned outside this repository: librespotclib, airplayclib or
+# reshade-sdk. Looked for in RADIOX_DEPS, then in the "deps" folder named by
+# local.paths.json (not committed), then beside this repository.
+function Get-DependencyPath([string]$Name) {
+    $folders = @()
+    if ($env:RADIOX_DEPS) { $folders += $env:RADIOX_DEPS }
+    $local = Join-Path $Root 'local.paths.json'
+    if (Test-Path $local) {
+        $deps = (Get-Content -Raw $local | ConvertFrom-Json).deps
+        if (-not [IO.Path]::IsPathRooted($deps)) { $deps = Join-Path $Root $deps }
+        $folders += $deps
+    }
+    $folders += Join-Path $Root '..'
+    foreach ($folder in $folders) {
+        $path = Join-Path $folder $Name
+        if (Test-Path $path) { return (Resolve-Path $path).Path }
+    }
+    Join-Path $Root "..\$Name"
+}
+
 # The ReShade v6.8.0 source tree (headers for the add-on, compiler for the shader).
 function Get-ReShadeSdk {
-    $sdk = if ($env:RESHADE_SDK) { $env:RESHADE_SDK } else { Join-Path $Root '..\reshade-sdk' }
+    $sdk = if ($env:RESHADE_SDK) { $env:RESHADE_SDK } else { Get-DependencyPath 'reshade-sdk' }
     if (-not (Test-Path (Join-Path $sdk 'include\reshade.hpp'))) {
         throw "ReShade source not found at $sdk. Clone https://github.com/crosire/reshade (tag v6.8.0) there or set RESHADE_SDK."
     }

@@ -1,27 +1,29 @@
-# In-game test checklist – 1.0.0-rc1
+# RadioX in-game test checklist – 1.0.0-rc1
 
 Work top to bottom and stop at the first failure: each step relies on the ones
 above it. Play **offline / single-player** throughout.
 
 **When something fails, "send me the bundle"** means: dashboard > **Safety and
 access** > **Export debug bundle**, plus the step number and what you saw. If the
-dashboard is not available, send `spotify-radio\logs\`.
+dashboard is not available, send `radiox\logs\`.
 
 `GAME` below is the folder that holds `ForzaHorizon5.exe`.
 
 ## 0. Back up and install
 
+Work in `C:\Users\<you>\source\RadioX`.
+
 - [ ] Close the game.
 - [ ] Make a folder outside `GAME` and **copy** into it: `GAME\version.dll` and
       the whole `GAME\spotify-radio` folder (if present). Leave `dxgi.dll` and
       your ReShade files alone.
-- [ ] To test the first-run defaults, rename `GAME\spotify-radio\options.json` and
-      `rattle.json` to `*.old` if they exist.
-- [ ] Extract `dist\spotify-radio-tidal-car-audio-v1.0.0-rc1.zip` into `GAME`,
-      replacing files.
+- [ ] Extract `dist\radiox-v1.0.0-rc1.zip` into `GAME`, replacing files. RadioX
+      uses its own `GAME\radiox` folder, so it starts with fresh settings; the old
+      `spotify-radio` folder is unused (Spotify asks you to pick the device again).
 
-**Expect:** `GAME\version.dll` and `GAME\spotify-radio\ui\dist` are new.
-**If it fails:** Windows says a file is in use → the game is still running.
+**Expect:** `GAME\version.dll` and `GAME\radiox\ui\dist` are new.
+**If it fails:** Windows says a file is in use → the game is still running. No
+zip in `dist` → run `scripts\stage-release.ps1`.
 
 ## 1. Radio only
 
@@ -41,6 +43,21 @@ dashboard is not available, send `spotify-radio\logs\`.
 **If it fails:** game does not start → restore the backup, send me the logs and
 anything in Windows Event Viewer > Application. Page does not open → send the
 log. Silence → note whether the dashboard shows the song, send the bundle.
+
+## 1b. Any app
+
+- [ ] Choose **Any app**, play something in a player other than Tidal (a browser,
+      VLC, foobar2000…), and click it in the list.
+- [ ] **Expect:** it plays on Streamer Mode with a title; Next on the dashboard
+      skips; opening the pause menu pauses the player.
+- [ ] If you have a player without Windows media controls, try it too. **Expect:**
+      its window title as the track; skip works if the player supports it.
+- [ ] Try **All PC audio except the game**. **Expect:** you hear other apps, never
+      the game's own sound echoed.
+- [ ] Switch back to **Tidal**.
+
+**If it fails:** send me the bundle and the player's name. Skip or pause ignored
+by one player may be that player's limitation.
 
 ## 2. Exit and restart (crash detector)
 
@@ -114,7 +131,7 @@ you drove and the ID shown.
 
 **If it fails:** write down the game's real order starting from the default view.
 Close the game, set `cameraOrder` (and `cameraDefault` if the default view
-differs) in `GAME\spotify-radio\options.json` using `chase_near`, `chase_far`,
+differs) in `GAME\radiox\options.json` using `chase_near`, `chase_far`,
 `driver`, `cockpit`, `hood`, `bumper`, and retest. **Send me that order** so I can
 make it the default.
 
@@ -182,14 +199,15 @@ and the bundle. Skipping this step does not block the release.
 If everything above passed (step 11 may be skipped):
 
 - [ ] If you changed anything (for example the default camera order), commit it.
-- [ ] Once: `winget install --id GitHub.cli`, then `gh auth login`.
+- [ ] If the GitHub CLI is not set up yet: `winget install --id GitHub.cli` (accept
+      the Windows prompt), then `gh auth login`.
 - [ ] In the repository, with the game closed:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -CreateFork
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 ```
 
-`-CreateFork` creates your fork on GitHub if it does not exist yet. The script
+(Add `-CreateFork` if the RadioX repository does not exist yet.) The script
 rebuilds, runs all tests, then creates a **draft** release. Review it on GitHub,
 check the checksum, and publish it yourself.
 

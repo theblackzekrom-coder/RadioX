@@ -4,8 +4,9 @@
 #   scripts\build.ps1 -Only mod,ui    some of: ui, mod, tools, addon
 #
 # Needs Visual Studio 2022 C++ build tools (v143), Node.js, the librespotclib
-# and airplayclib Release|x64 builds (cloned beside this repository, or pass
-# their folders), and for the add-on the ReShade v6.8.0 headers (RESHADE_SDK).
+# and airplayclib Release|x64 builds, and for the add-on the ReShade v6.8.0
+# headers. Clone those beside this repository, name their parent folder in
+# local.paths.json ({"deps": "..\\folder"}) or RADIOX_DEPS, or pass the folders.
 param(
     [ValidateSet('ui', 'mod', 'tools', 'addon')]
     [string[]]$Only = @('ui', 'mod', 'tools', 'addon'),
@@ -24,8 +25,9 @@ if ('ui' -in $Only) {
 if ('mod' -in $Only) {
     $arguments = @((Join-Path $Root 'bridge\version.vcxproj'),
         '/p:Configuration=Release', '/p:Platform=x64', '/m', '/v:minimal', '/nologo')
-    if ($LibrespotcRoot) { $arguments += "/p:LibrespotcRoot=$LibrespotcRoot" }
-    if ($AirplaycRoot) { $arguments += "/p:AirplaycRoot=$AirplaycRoot" }
+    if (-not $LibrespotcRoot) { $LibrespotcRoot = Get-DependencyPath 'librespotclib' }
+    if (-not $AirplaycRoot) { $AirplaycRoot = Get-DependencyPath 'airplayclib' }
+    $arguments += "/p:LibrespotcRoot=$LibrespotcRoot", "/p:AirplaycRoot=$AirplaycRoot"
     $quoted = $arguments | ForEach-Object { '"' + $_ + '"' }
     Invoke-VcCommand ('msbuild ' + ($quoted -join ' '))
 }
@@ -34,6 +36,7 @@ if ('tools' -in $Only) {
     Invoke-VcCommand "`"$Root\bridge\tools\build_probe.cmd`""
 }
 if ('addon' -in $Only) {
+    $env:RESHADE_SDK = Get-ReShadeSdk
     Invoke-VcCommand "`"$Root\reshade\addon\build_addon.cmd`""
 }
 Write-Host "Built: $($Only -join ', ')"

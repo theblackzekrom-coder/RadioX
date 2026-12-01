@@ -4,12 +4,13 @@ Versions follow [semantic versioning](https://semver.org).
 
 ## [1.0.0-rc1] - 2026-12-01
 
-First release candidate of **spotify-radio – Tidal & Car Audio Edition**, a
-modified version of matkhl/FH6-Spotify-Radio. Please report problems with a
-debug bundle.
+First release candidate of **RadioX**, a fork of matkhl/FH6-Spotify-Radio.
+Please report problems with a debug bundle.
 
 ### Added
 
+- **Any app** source: any program playing audio, or all PC audio except the game,
+  including players without Windows media controls.
 - Tidal and YouTube Music sources (captured desktop apps).
 - Car Audio: bass-driven rattles, per-car looseness from an FH5 car table, camera
   following, Data Out diagnostic, optional ReShade screen shake.
@@ -24,6 +25,10 @@ debug bundle.
 
 ### Changed
 
+- Renamed to RadioX, with its own colours. The install folder is `radiox`, the
+  Spotify Connect and AirPlay device is called RadioX, and the ReShade add-on is
+  `RadioXRattle.addon64`. Settings from a spotify-radio folder are not carried
+  over.
 - **The dashboard listens on this PC only** (`127.0.0.1`) until LAN access is
   switched on. Upstream listened on the whole network without a password.
 - Requests from other websites and unexpected host names are refused.
@@ -31,7 +36,7 @@ debug bundle.
   game with it.
 - First start: Bass Rattle on at a moderate level, camera Auto, screen shake off,
   LAN access off.
-- Logs moved to `spotify-radio\logs`.
+- Logs moved to `radiox\logs`.
 
 ### Removed
 

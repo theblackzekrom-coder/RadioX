@@ -3,13 +3,13 @@
 # which does everything).
 #
 #   version.dll
-#   spotify-radio\          dashboard, languages, car table, licenses
+#   radiox\          dashboard, languages, car table, licenses
 #   optional\bass-shake\    ReShade add-on and shader; copied by hand if wanted
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $dll = Join-Path $Root 'bridge\bin\version.dll'
 $ui = Join-Path $Root 'bridge\ui\dist'
-$addon = Join-Path $Root 'reshade\bin\SpotifyRadioRattle.addon64'
+$addon = Join-Path $Root 'reshade\bin\RadioXRattle.addon64'
 foreach ($required in $dll, (Join-Path $ui 'index.html'), $addon) {
     if (-not (Test-Path $required)) { throw "Missing build output: $required" }
 }
@@ -18,7 +18,7 @@ $dist = Join-Path $Root 'dist'
 $stage = Join-Path $dist 'release'
 $zip = Join-Path $dist "$($VersionInfo.slug)-v$($VersionInfo.version).zip"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-$mod = Join-Path $stage 'spotify-radio'
+$mod = Join-Path $stage 'radiox'
 $licenses = Join-Path $mod 'licenses'
 $shake = Join-Path $stage 'optional\bass-shake'
 New-Item -ItemType Directory -Force (Join-Path $mod 'ui'), $licenses, $shake | Out-Null

@@ -1,6 +1,6 @@
 # Third-party notices
 
-**spotify-radio – Tidal & Car Audio Edition** is a modified version of
+**RadioX** is a modified version (a fork) of
 [matkhl/FH6-Spotify-Radio](https://github.com/matkhl/FH6-Spotify-Radio)
 ("spotify-radio"), copyright (c) 2026 matkhl, based on commit
 `6dfae72`. The whole is distributed under **GPL-3.0-only**; see `LICENSE`.
@@ -12,7 +12,9 @@ It is not the official upstream mod, and matkhl is not responsible for it.
 Modified between November and December 2026 (see `CHANGELOG.md` and the Git
 history):
 
-- Tidal and YouTube Music playback modes by capturing the app on the game PC.
+- Renamed to RadioX; the install folder is `radiox`.
+- Playback of any app on the game PC by capturing it, with Tidal and YouTube
+  Music presets.
 - Car Audio: bass rattle, camera tracking, car lookup, Data Out diagnostic and
   an optional ReShade screen shake.
 - Skip controls (controller, keyboard, media keys, dashboard).
@@ -59,7 +61,7 @@ Modified in November 2026: per-process loopback capture instead of endpoint
 loopback, Windows-side format conversion, app-matched media-session selection,
 and integration with this project's AudioSource interface.
 
-## Dashboard (compiled into spotify-radio/ui)
+## Dashboard (compiled into radiox/ui)
 
 | Component | License | Text |
 | --- | --- | --- |
@@ -76,7 +78,7 @@ distributed with this project. The images in `bridge/logos` and
 
 ## Data
 
-`bridge/data/cars.json` (shipped as `spotify-radio/cars.json`) is converted from
+`bridge/data/cars.json` (shipped as `radiox/cars.json`) is converted from
 `fh5/cars.json` in
 [gradbradice/forza-car-db](https://github.com/gradbradice/forza-car-db) at commit
 `ad1097ed37cf04a838f47252210530c8774d4f82`, copyright (c) 2026 bradice, MIT
@@ -84,7 +86,7 @@ distributed with this project. The images in `bridge/logos` and
 
 ## ReShade add-on
 
-`SpotifyRadioRattle.addon64` is built against the headers of
+`RadioXRattle.addon64` is built against the headers of
 [ReShade](https://github.com/crosire/reshade) v6.8.0, copyright Patrick Mours,
 BSD-3-Clause OR MIT; the BSD-3-Clause text is in
 `LICENSES/reshade-BSD-3-Clause.txt`. ReShade itself is not distributed.

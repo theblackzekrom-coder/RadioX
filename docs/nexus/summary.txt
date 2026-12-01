@@ -1,1 +1,1 @@
-Tidal or Spotify on the FH5 car radio, one-button skip, bass that rattles the trim, and a dashboard you can use from your phone. Unofficial modified version of spotify-radio. Injected DLL: single-player/offline only, use at your own risk.
+Any music app on the FH5 car radio, one-button skip, bass that rattles the trim, and a phone dashboard. Unofficial fork of spotify-radio. Injected DLL: single-player/offline only, use at your own risk.

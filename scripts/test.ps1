@@ -3,9 +3,10 @@
 #   scripts\test.ps1              build, then test
 #   scripts\test.ps1 -SkipBuild   test what is already built
 #
-# The dashboard tests start a stand-in server on ports 8190-8192 (one briefly
+# The dashboard tests start a stand-in server on ports 8190-8193 (one briefly
 # listens on the network) and drive Microsoft Edge headless; they need a network
-# adapter and a free UDP port 5391. The DLL test needs port 8103, which the mod
+# adapter, an audio output device and a free UDP port 5391; the Any app test
+# plays a very quiet tone for a few seconds. The DLL test needs port 8103, which the mod
 # uses, so close the game first. Nothing in the game folder is touched.
 param([switch]$SkipBuild, [string]$LibrespotcRoot, [string]$AirplaycRoot)
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -39,7 +40,7 @@ Invoke-Test 'engine-and-skip' {
 }
 Invoke-Test 'safety-and-access' { & (Join-Path $probe 'safety_test.exe') }
 # The block sees Invoke-Test's variables, so the loop uses its own name.
-foreach ($suite in 'transport', 'car_audio', 'safety') {
+foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app') {
     Invoke-Test "dashboard-$suite" {
         & node (Join-Path $Root "tests\ui\$suite.mjs") (Join-Path $output $suite)
     }
@@ -82,7 +83,7 @@ Invoke-Test 'shader-compile' {
 # Built files that the release ships.
 Invoke-Test 'build-outputs' {
     foreach ($file in 'bridge\bin\version.dll', 'bridge\ui\dist\index.html',
-        'reshade\bin\SpotifyRadioRattle.addon64') {
+        'reshade\bin\RadioXRattle.addon64') {
         if (Test-Path (Join-Path $Root $file)) { "pass  $file" } else { "FAIL  $file missing" }
     }
     $dll = [Text.Encoding]::ASCII.GetString(

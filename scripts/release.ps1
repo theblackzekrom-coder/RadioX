@@ -4,6 +4,9 @@
 #   scripts\release.ps1               the real thing
 #   scripts\release.ps1 -CreateFork   also create the fork if you have none yet
 #
+# To publish only the source and set up the repository page, use
+# scripts\publish-repo.ps1.
+#
 # It checks for a clean working tree, builds, runs every test, packages the zip,
 # writes its SHA-256, tags v<version>, pushes the branch and tag to your fork and
 # creates a draft release with the zip, checksum, library sources and the
@@ -20,7 +23,13 @@ $fork = $VersionInfo.forkRepo
 $upstream = $VersionInfo.upstreamRepo
 $branch = $VersionInfo.releaseBranch
 $forkUrl = "https://github.com/$fork.git"
+$Remote = 'origin' 
+$forkName = $fork.Split('/')[-1]
 $problems = @()
+
+function Test-ForkUrl([string]$Url) {
+    $Url -match "github\.com[:/]$([regex]::Escape($fork))(\.git)?/?$"
+}
 
 # A dry run reports what would stop a real run instead of stopping.
 function Stop-OrNote([string]$Message) {
@@ -56,8 +65,8 @@ if ($tagged -and $tagged -ne $head) {
 }
 
 $libraryRoots = @{
-    librespotclib = $(if ($LibrespotcRoot) { $LibrespotcRoot } else { Join-Path $Root '..\librespotclib' })
-    airplayclib   = $(if ($AirplaycRoot) { $AirplaycRoot } else { Join-Path $Root '..\airplayclib' })
+    librespotclib = $(if ($LibrespotcRoot) { $LibrespotcRoot } else { Get-DependencyPath 'librespotclib' })
+    airplayclib   = $(if ($AirplaycRoot) { $AirplaycRoot } else { Get-DependencyPath 'airplayclib' })
 }
 foreach ($library in $VersionInfo.libraries.PSObject.Properties) {
     $path = $libraryRoots[$library.Name]
@@ -70,9 +79,9 @@ foreach ($library in $VersionInfo.libraries.PSObject.Properties) {
     }
 }
 
-$remoteUrl = Get-GitOutput remote get-url fork
-if ($remoteUrl -and $remoteUrl -notmatch "github\.com[:/]$([regex]::Escape($fork))(\.git)?/?$") {
-    throw "The 'fork' remote points at $remoteUrl, not $fork. Fix it or version.json."
+$remoteUrl = Get-GitOutput remote get-url $Remote
+if ($remoteUrl -and -not (Test-ForkUrl $remoteUrl)) {
+    throw "The '$Remote' remote points at $remoteUrl, not $fork. Fix it or version.json."
 }
 
 $gh = Get-Command gh -ErrorAction SilentlyContinue
@@ -139,11 +148,13 @@ $create += $assets
 
 if ($DryRun) {
     Write-Host "`n== Dry run: nothing was tagged, pushed or uploaded. A real run would:"
-    if (-not $forkExists -and $CreateFork) { Write-Host "  gh repo fork $upstream --clone=false" }
-    if (-not $remoteUrl) { Write-Host "  git remote add fork $forkUrl" }
+    if (-not $forkExists -and $CreateFork) {
+        Write-Host "  gh repo fork $upstream --clone=false --fork-name $forkName"
+    }
+    if (-not $remoteUrl) { Write-Host "  git remote add $Remote $forkUrl" }
     if (-not $tagged) { Write-Host "  git tag -a $tag -m `"$title`"" }
-    Write-Host "  git push fork HEAD:refs/heads/$branch"
-    Write-Host "  git push fork refs/tags/$tag"
+    Write-Host "  git push $Remote HEAD:refs/heads/$branch"
+    Write-Host "  git push $Remote refs/tags/$tag"
     Write-Host "  gh $(($create | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')"
     if ($problems) {
         Write-Host "`nFix before the real run:"
@@ -153,11 +164,15 @@ if ($DryRun) {
 }
 
 Write-Host '== Publish a draft'
-if (-not $forkExists) { Invoke-Checked gh repo fork $upstream --clone=false }
-if (-not $remoteUrl) { Invoke-Checked git -C $Root remote add fork $forkUrl }
+if (-not $forkExists) {
+    Invoke-Checked gh repo fork $upstream --clone=false --fork-name $forkName
+}
+if (-not $remoteUrl) { Invoke-Checked git -C $Root remote add $Remote $forkUrl }
 if (-not $tagged) { Invoke-Checked git -C $Root tag -a $tag -m $title }
-# Only ever to the fork.
-Invoke-Checked git -C $Root push fork "HEAD:refs/heads/$branch"
-Invoke-Checked git -C $Root push fork "refs/tags/$tag"
+# Only ever to the fork, signed in as the GitHub CLI is.
+$helper = "!'$($gh.Source -replace '\\', '/')' auth git-credential"
+$auth = @('-C', $Root, '-c', 'credential.helper=', '-c', "credential.helper=$helper")
+Invoke-Checked git @auth push $Remote "HEAD:refs/heads/$branch"
+Invoke-Checked git @auth push $Remote "refs/tags/$tag"
 Invoke-Checked gh @create
 Write-Host "`nDraft created. Review and publish it at https://github.com/$fork/releases"
