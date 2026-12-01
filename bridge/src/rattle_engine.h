@@ -99,6 +99,7 @@ private:
         Biquad detect, color;
         float freq = 0, q = 0, decay = 0, release = 0;
         float envelope = 0, previous = 0;
+        float heard = 0;  // recent peak in this band, before any boost
         float intensity = 0, gain = 0;
         float phase = 0, bass_hz = 50.0f;
         float jitter = 0, burst = 1.0f;
@@ -112,9 +113,8 @@ private:
 
     std::array<EmitterParams, kEmitterCount> params_;
     std::array<Voice, kEmitterCount> voices_;
-    // How loud the bass currently runs, so quiet sources still move things.
-    Biquad bass_, bass_steeper_;
-    float bass_peak_ = 0, full_peak_ = 0;
+    // How loud the whole signal runs, to tell real bass from filter leakage.
+    float full_peak_ = 0;
     std::array<std::atomic<float>, kEmitterCount> activity_{};
     std::array<std::atomic<float>, kEmitterCount> frequency_{};
 

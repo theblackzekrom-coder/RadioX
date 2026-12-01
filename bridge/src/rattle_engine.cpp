@@ -24,12 +24,16 @@ constexpr float kSweepStartHz = 28.0f;
 constexpr float kSweepEndHz = 100.0f;
 constexpr float kSweepAmplitude = 0.45f;
 constexpr float kExteriorLowpassHz = 1800.0f;
-// Music reaches the radio at very different volumes. The detectors hear the bass
-// raised towards this peak, by at most kMaxBoost; below kBassGate it is left
-// alone, so near-silence never rattles.
-constexpr float kBassTarget = 0.50f;
-constexpr float kMaxBoost = 8.0f;
-constexpr float kBassGate = 0.015f;
+// Music reaches the radio at very different volumes, and each narrow band holds
+// only part of the bass. So every detector measures against its own recent
+// peak: the loudest hits reach kDrive times the threshold (at most kMaxBoost
+// louder than they are), and weaker material stays still, which follows the
+// beat. A band quieter than kBandGate, or holding almost nothing of the signal
+// (leakage from other frequencies), is left alone.
+constexpr float kDrive = 3.0f;
+constexpr float kMaxBoost = 24.0f;
+constexpr float kBandGate = 0.012f;
+constexpr float kBandShare = 0.12f;
 
 float soft_limit(float x) {
     constexpr float knee = 0.98f, range = 0.0195f;
@@ -51,8 +55,6 @@ void Engine::Biquad::bandpass(float hz, float q) {
 }
 
 Engine::Engine() {
-    bass_.bandpass(60.0f, 0.6f);
-    bass_steeper_.bandpass(60.0f, 0.6f);
     for (int i = 0; i < kEmitterCount; ++i) {
         const auto& spec = kEmitters[i];
         params_[i].freq_hz = spec.freq_hz;
@@ -78,13 +80,12 @@ void Engine::reset_voices() {
         v.color.reset();
         v.envelope = v.previous = v.intensity = v.gain = v.phase = 0;
         v.since_crossing = 0;
+        v.heard = 0;
         v.sounding = false;
         activity_[i].store(0.0f, std::memory_order_relaxed);
     }
     lowpass_[0] = lowpass_[1] = 0;
-    bass_.reset();
-    bass_steeper_.reset();
-    bass_peak_ = full_peak_ = 0;
+    full_peak_ = 0;
     tail_frames_ = 0;
     quiet_ = true;
 }
@@ -116,7 +117,7 @@ void Engine::process(float* buffer, size_t frames, int channels) {
     const bool exterior = exterior_.load(std::memory_order_relaxed);
 
     struct Block {
-        float threshold, target_gain, peak;
+        float threshold, base, target_gain, peak;
         const Sample* sample;
     } block[kEmitterCount];
 
@@ -137,9 +138,9 @@ void Engine::process(float* buffer, size_t frames, int channels) {
         }
         // A loose car starts rattling earlier and louder; deadening does the
         // opposite on both counts.
+        block[i].base = std::clamp(p.threshold.load(std::memory_order_relaxed), 0.01f, 1.0f);
         block[i].threshold =
-            std::clamp(p.threshold.load(std::memory_order_relaxed), 0.01f, 1.0f) *
-            (1.0f + 2.0f * deadening) / std::sqrt(looseness);
+            block[i].base * (1.0f + 2.0f * deadening) / std::sqrt(looseness);
         const float camera = exterior ? kEmitters[i].exterior_gain : 1.0f;
         const float level = p.muted.load(std::memory_order_relaxed)
             ? 0.0f : std::clamp(p.level.load(std::memory_order_relaxed), 0.0f, 2.0f);
@@ -181,18 +182,10 @@ void Engine::process(float* buffer, size_t frames, int channels) {
         }
         const float mono = 0.5f * (left + right);
         const float loudest = std::max(std::fabs(left), std::fabs(right));
-        const float bass = std::fabs(
-            bass_steeper_.run(bass_.run(std::isfinite(loudest) ? mono : 0.0f)));
-        // One-sided bass is measured by its own level, not the halved mix.
-        const float side = std::fabs(left - right) > std::fabs(mono) ? 2.0f : 1.0f;
-        bass_peak_ = std::max(std::min(bass * side, 1.0f), bass_peak_ * forget);
-        if (bass_peak_ < 1.0e-8f) bass_peak_ = 0.0f;
         full_peak_ = std::max(std::isfinite(loudest) ? std::min(loudest, 1.0f) : 0.0f,
                               full_peak_ * forget);
         if (full_peak_ < 1.0e-8f) full_peak_ = 0.0f;
         // A source with next to no bass (speech, a high tone) is left alone.
-        const float boost = sweeping || bass_peak_ < kBassGate || bass_peak_ < 0.1f * full_peak_
-            ? 1.0f : std::clamp(kBassTarget / bass_peak_, 1.0f, kMaxBoost);
 
         float bus_left = 0.0f, bus_right = 0.0f;
         for (int i = 0; i < kEmitterCount; ++i) {
@@ -200,8 +193,14 @@ void Engine::process(float* buffer, size_t frames, int channels) {
             Voice& v = voices_[i];
             const float input = spec.input == Channel::Left ? left
                 : spec.input == Channel::Right ? right : mono;
-            const float band =
-                v.detect.run(std::isfinite(input) ? input * boost : 0.0f);
+            const float raw = v.detect.run(std::isfinite(input) ? input : 0.0f);
+            v.heard = std::max(std::min(std::fabs(raw), 1.0f), v.heard * forget);
+            if (v.heard < 1.0e-8f) v.heard = 0.0f;
+            float boost = 1.0f;
+            if (!sweeping && v.heard >= kBandGate && v.heard >= kBandShare * full_peak_) {
+                boost = std::clamp(kDrive * block[i].base / v.heard, 1.0f, kMaxBoost);
+            }
+            const float band = raw * boost;
 
             v.envelope = std::max(std::fabs(band), v.envelope * v.release);
             if (v.envelope < 1.0e-8f) v.envelope = 0.0f;

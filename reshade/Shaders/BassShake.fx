@@ -17,6 +17,12 @@ uniform float Strength <
     ui_label = "Shake distance (pixels at 1080p)";
 > = 7.0;
 
+uniform float Response <
+    ui_type = "slider"; ui_min = 0.5; ui_max = 6.0;
+    ui_label = "Response to the bass";
+    ui_tooltip = "How far a given rattle level moves the picture.";
+> = 2.5;
+
 // Window areas as screen fractions. The chase camera keeps every car in the
 // same place, and from inside the glass is the top and sides of the picture, so
 // the defaults fit any car; fine-tune them per taste.
@@ -145,8 +151,8 @@ float Outline(float2 uv, float4 r)
 
 float4 BassShakePS(float4 position : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-    float4 rear = saturate(max(RattleRear, Preview));
-    float4 side = saturate(max(RattleSide, Preview));
+    float4 rear = saturate(max(RattleRear * Response, Preview));
+    float4 side = saturate(max(RattleSide * Response, Preview));
     bool interior = Preview > 0.0 || RattleInfo.x < 0.5;
 
     float2 pixels = BUFFER_PIXEL_SIZE * Strength * (BUFFER_HEIGHT / 1080.0);
