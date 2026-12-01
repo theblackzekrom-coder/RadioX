@@ -1,5 +1,6 @@
 #include "rattle_controller.h"
 
+#include "json_lite.h"
 #include "log_file.h"
 #include "rattle_shared.h"
 
@@ -17,107 +18,8 @@ namespace bridge::rattle {
 
 namespace {
 
-// Minimal JSON reader for the small settings documents used here.
-struct Json {
-    enum class Type { Null, Bool, Number, String, Array, Object };
-    Type type = Type::Null;
-    bool boolean = false;
-    double number = 0;
-    std::string text;
-    std::vector<Json> items;
-    std::map<std::string, Json> fields;
-
-    const Json* get(const char* key) const {
-        auto it = fields.find(key);
-        return it == fields.end() ? nullptr : &it->second;
-    }
-};
-
-class JsonReader {
-public:
-    explicit JsonReader(std::string_view s) : s_(s) {}
-    bool read_document(Json& out) {
-        if (!read(out, 0)) return false;
-        skip();
-        return pos_ == s_.size();
-    }
-
-private:
-    void skip() {
-        while (pos_ < s_.size() && std::strchr(" \t\r\n", s_[pos_]) && s_[pos_]) ++pos_;
-    }
-    bool eat(char c) {
-        skip();
-        if (pos_ >= s_.size() || s_[pos_] != c) return false;
-        ++pos_;
-        return true;
-    }
-    bool literal(std::string_view word) {
-        if (s_.substr(pos_, word.size()) != word) return false;
-        pos_ += word.size();
-        return true;
-    }
-    bool string(std::string& out) {
-        if (!eat('"')) return false;
-        while (pos_ < s_.size()) {
-            char c = s_[pos_++];
-            if (c == '"') return true;
-            if (c == '\\') {
-                if (pos_ >= s_.size()) return false;
-                c = s_[pos_++];
-                if (c != '"' && c != '\\' && c != '/') return false;  // keys and ids need no more
-            }
-            out.push_back(c);
-        }
-        return false;
-    }
-    bool read(Json& out, int depth) {
-        if (depth > 8) return false;
-        skip();
-        if (pos_ >= s_.size()) return false;
-        const char c = s_[pos_];
-        if (c == '{') {
-            ++pos_;
-            out.type = Json::Type::Object;
-            if (eat('}')) return true;
-            do {
-                std::string key;
-                Json value;
-                if (!string(key) || !eat(':') || !read(value, depth + 1)) return false;
-                out.fields[std::move(key)] = std::move(value);
-            } while (eat(','));
-            return eat('}');
-        }
-        if (c == '[') {
-            ++pos_;
-            out.type = Json::Type::Array;
-            if (eat(']')) return true;
-            do {
-                Json value;
-                if (!read(value, depth + 1)) return false;
-                out.items.push_back(std::move(value));
-            } while (eat(','));
-            return eat(']');
-        }
-        if (c == '"') {
-            out.type = Json::Type::String;
-            return string(out.text);
-        }
-        if (literal("true")) { out.type = Json::Type::Bool; out.boolean = true; return true; }
-        if (literal("false")) { out.type = Json::Type::Bool; return true; }
-        if (literal("null")) return true;
-        const std::string rest(s_.substr(pos_, 32));
-        char* end = nullptr;
-        out.number = std::strtod(rest.c_str(), &end);
-        if (end == rest.c_str() || !std::isfinite(out.number)) return false;
-        out.type = Json::Type::Number;
-        pos_ += static_cast<size_t>(end - rest.c_str());
-        return true;
-    }
-
-    std::string_view s_;
-    size_t pos_ = 0;
-};
+using jsonlite::Json;
+using jsonlite::JsonReader;
 
 bool number_in(const Json& object, const char* key, float low, float high, float& out) {
     const Json* v = object.get(key);
@@ -288,18 +190,91 @@ void Controller::publish() {
     ::InterlockedIncrement(reinterpret_cast<volatile LONG*>(&shared_->sequence));
 }
 
+// A saved profile wins, then the car table, then class and cylinders.
 float Controller::looseness_locked() const {
     const auto saved = car_profiles_.find(car_ordinal_);
     if (car_ordinal_ > 0 && saved != car_profiles_.end()) {
         return saved->second / 100.0f;
     }
+    if (const CarInfo* car = cars_.find(car_ordinal_)) {
+        return car_looseness(car->type, car->year);
+    }
     return default_looseness(car_class_, cylinders_);
+}
+
+void Controller::apply_camera_locked() {
+    engine_.set_exterior(camera_mode_ == CameraMode::Auto
+                             ? !camera_.current().interior
+                             : camera_mode_ == CameraMode::Exterior);
+}
+
+const char* Controller::camera_gate_locked() const {
+    if (!telemetry_.received()) return "unchecked";
+    return telemetry_.driving(::GetTickCount64()) ? "open" : "notDriving";
+}
+
+void Controller::set_camera_options(const CameraOptions& options) {
+    std::lock_guard lock(mutex_);
+    camera_options_ = options;
+    camera_.configure(options.order, options.default_view);
+    apply_camera_locked();
+}
+
+void Controller::camera_press() {
+    std::lock_guard lock(mutex_);
+    // The same controls navigate menus, which must not move the tracked view.
+    if (telemetry_.received() && !telemetry_.driving(::GetTickCount64())) return;
+    camera_.next();
+    apply_camera_locked();
+    log::info(std::string("[rattle] camera -> ") + camera_.current().id);
+}
+
+void Controller::camera_resync() {
+    std::lock_guard lock(mutex_);
+    camera_.reset();
+    apply_camera_locked();
+    log::info(std::string("[rattle] camera resync -> ") + camera_.current().id);
+}
+
+void Controller::telemetry(const DataOutPacket& packet) {
+    {
+        std::lock_guard lock(mutex_);
+        // Presses counted before the first packet may have been menu moves.
+        if (!telemetry_.received()) {
+            camera_.reset();
+            apply_camera_locked();
+        }
+        telemetry_.on_packet(::GetTickCount64(), packet);
+    }
+    if (packet.race_on) set_car(packet.ordinal, packet.car_class, packet.cylinders);
+}
+
+void Controller::telemetry_port(uint16_t port) {
+    std::lock_guard lock(mutex_);
+    port_ = port;
+}
+
+void Controller::telemetry_listening(bool listening, uint16_t port) {
+    std::lock_guard lock(mutex_);
+    listening_ = listening;
+    listen_failed_ = !listening;
+    port_ = port;
+}
+
+void Controller::load_car_table(const std::filesystem::path& path) {
+    std::lock_guard lock(mutex_);
+    if (cars_.load(path)) {
+        log::info("[rattle] car table: " + std::to_string(cars_.size()) + " cars");
+    } else {
+        log::warn("[rattle] cars.json missing or invalid; using class defaults");
+    }
+    engine_.set_looseness(looseness_locked());
 }
 
 void Controller::push_locked() {
     engine_.set_enabled(enabled_);
     engine_.set_deadening(deadening_ / 100.0f);
-    engine_.set_exterior(exterior_);
+    apply_camera_locked();
     engine_.set_looseness(looseness_locked());
     for (int i = 0; i < kEmitterCount; ++i) {
         const EmitterSetting& e = emitters_[i];
@@ -326,7 +301,9 @@ void Controller::set_car(int ordinal, int car_class, int cylinders) {
     car_class_ = car_class;
     cylinders_ = cylinders;
     engine_.set_looseness(looseness_locked());
-    log::info("[rattle] car ordinal=" + std::to_string(ordinal) +
+    const CarInfo* car = cars_.find(ordinal);
+    log::info("[rattle] car ordinal=" + std::to_string(ordinal) + " (" +
+              (car ? car->display_name() : std::string("not in table")) + ")" +
               " class=" + std::to_string(car_class) +
               " looseness=" + std::to_string(static_cast<int>(
                   std::lround(looseness_locked() * 100))) + "%");
@@ -363,7 +340,11 @@ void Controller::load() {
     bool_in(root, "enabled", enabled_);
     float value = 0;
     if (number_in(root, "deadening", 0, 100, value)) deadening_ = static_cast<int>(value);
-    if (const Json* camera = root.get("camera")) exterior_ = camera->text == "exterior";
+    if (const Json* camera = root.get("cameraMode")) {
+        camera_mode_ = camera->text == "interior"   ? CameraMode::Interior
+                       : camera->text == "exterior" ? CameraMode::Exterior
+                                                    : CameraMode::Auto;
+    }
     if (const Json* list = root.get("emitters")) {
         for (const Json& item : list->items) {
             const Json* id = item.get("id");
@@ -389,11 +370,18 @@ void Controller::load() {
     }
 }
 
+namespace {
+const char* mode_name(int mode) {
+    static constexpr const char* names[] = {"auto", "interior", "exterior"};
+    return names[mode];
+}
+}  // namespace
+
 bool Controller::save_locked() const {
     std::ostringstream out;
     out << "{\n  \"enabled\": " << (enabled_ ? "true" : "false")
         << ",\n  \"deadening\": " << deadening_
-        << ",\n  \"camera\": \"" << (exterior_ ? "exterior" : "interior")
+        << ",\n  \"cameraMode\": \"" << mode_name(static_cast<int>(camera_mode_))
         << "\",\n  \"emitters\": [";
     for (int i = 0; i < kEmitterCount; ++i) {
         const EmitterSetting& e = emitters_[i];
@@ -436,11 +424,16 @@ bool Controller::apply_json(const std::string& body, std::string& error) {
         deadening_ = static_cast<int>(std::lround(value));
     }
     if (const Json* camera = root.get("camera")) {
-        if (camera->text != "interior" && camera->text != "exterior") {
-            error = "camera must be interior or exterior";
+        if (camera->text == "auto") {
+            camera_mode_ = CameraMode::Auto;
+        } else if (camera->text == "interior") {
+            camera_mode_ = CameraMode::Interior;
+        } else if (camera->text == "exterior") {
+            camera_mode_ = CameraMode::Exterior;
+        } else {
+            error = "camera must be auto, interior or exterior";
             return false;
         }
-        exterior_ = camera->text == "exterior";
     }
     if (const Json* item = root.get("emitter")) {
         const Json* id = item->get("id");
@@ -474,20 +467,45 @@ bool Controller::apply_json(const std::string& body, std::string& error) {
 }
 
 std::string Controller::status_json() const {
+    using jsonlite::escape;
     std::lock_guard lock(mutex_);
+    const uint64_t now = ::GetTickCount64();
     const uint64_t last = last_audio_ms_.load(std::memory_order_relaxed);
-    const bool audio = last && ::GetTickCount64() - last < 500;
+    const bool audio = last && now - last < 500;
+    const CarInfo* car = cars_.find(car_ordinal_);
+    const bool custom = car_profiles_.count(car_ordinal_) != 0;
+    const CameraView& view = camera_.current();
     std::ostringstream out;
     out << "{\"enabled\":" << (enabled_ ? "true" : "false")
         << ",\"deadening\":" << deadening_
-        << ",\"camera\":\"" << (exterior_ ? "exterior" : "interior")
-        << "\",\"audioRunning\":" << (audio ? "true" : "false")
+        << ",\"cameraMode\":\"" << mode_name(static_cast<int>(camera_mode_))
+        << "\",\"camera\":\"" << (engine_.exterior() ? "exterior" : "interior")
+        << "\",\"tracking\":{\"view\":\"" << view.id
+        << "\",\"name\":\"" << view.name
+        << "\",\"mix\":\"" << (view.interior ? "interior" : "exterior")
+        << "\",\"gate\":\"" << camera_gate_locked()
+        << "\",\"key\":\"" << escape(camera_options_.key)
+        << "\",\"button\":\"" << escape(camera_options_.button)
+        << "\",\"resyncKey\":\"" << escape(camera_options_.resync_key)
+        << "\"},\"audioRunning\":" << (audio ? "true" : "false")
         << ",\"testing\":" << (audio && engine_.test_active() ? "true" : "false")
-        << ",\"car\":{\"ordinal\":" << car_ordinal_
+        << ",\"dataOut\":{\"listening\":" << (listening_ ? "true" : "false")
+        << ",\"failed\":" << (listen_failed_ ? "true" : "false")
+        << ",\"port\":" << port_
+        << ",\"packetsPerSecond\":" << telemetry_.per_second(now)
+        << ",\"lastAgeMs\":"
+        << (telemetry_.received() ? static_cast<long long>(telemetry_.age_ms(now)) : -1LL)
+        << ",\"stale\":" << (telemetry_.stale(now) ? "true" : "false")
+        << ",\"total\":" << telemetry_.total()
+        << ",\"lastCarId\":" << telemetry_.last_ordinal()
+        << "},\"car\":{\"ordinal\":" << car_ordinal_
         << ",\"class\":" << car_class_
-        << ",\"looseness\":" << std::lround(looseness_locked() * 100)
-        << ",\"custom\":" << (car_profiles_.count(car_ordinal_) ? "true" : "false")
-        << "},\"emitters\":[";
+        << ",\"name\":\"" << (car ? escape(car->display_name()) : std::string())
+        << "\",\"type\":\"" << (car ? escape(car->type) : std::string())
+        << "\",\"looseness\":" << std::lround(looseness_locked() * 100)
+        << ",\"custom\":" << (custom ? "true" : "false")
+        << ",\"basis\":\"" << (custom ? "saved" : car ? "table" : "fallback")
+        << "\"},\"emitters\":[";
     for (int i = 0; i < kEmitterCount; ++i) {
         const EmitterSetting& e = emitters_[i];
         out << (i ? "," : "") << "{\"id\":\"" << kEmitters[i].id

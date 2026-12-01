@@ -1,7 +1,7 @@
 # Packages a built tree into dist\spotify-radio.zip, laid out for extraction
 # into the game folder. Build bridge\ui and the Release|x64 solution first.
 param(
-    [string]$Version = 'external-apps-1',
+    [string]$Version = 'car-audio-2',
     [string]$LibrespotcRoot,
     [string]$AirplaycRoot
 )
@@ -45,6 +45,9 @@ foreach ($library in $LibrespotcRoot, $AirplaycRoot) {
             Copy-Item $_.FullName (Join-Path $target "$($_.Directory.Name)-$($_.Name)")
         }
 }
+
+# CarOrdinal table for Car Audio (source and license are noted inside).
+Copy-Item (Join-Path $root 'bridge\data\cars.json') $mod
 
 # Folder for the user's optional rattle samples.
 $rattles = New-Item -ItemType Directory -Force (Join-Path $mod 'rattles')

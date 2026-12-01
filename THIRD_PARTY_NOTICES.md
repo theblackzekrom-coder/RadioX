@@ -26,6 +26,11 @@ reshade/addon builds against the headers of ReShade
 MIT. reshade/Shaders/BassShake.fx includes ReShade.fxh from the user's own
 ReShade shader installation. Neither is distributed with this source.
 
+bridge/data/cars.json (shipped as spotify-radio/cars.json) is converted from
+fh5/cars.json in https://github.com/gradbradice/forza-car-db at commit
+ad1097ed37cf04a838f47252210530c8774d4f82, copyright (c) 2026 bradice, MIT
+(LICENSES/forza-car-db-MIT.txt). The project states it is based on game data.
+
 Bundled third-party source:
 
 - cpp-httplib 0.45.0, copyright Yuji Hirose, MIT. See

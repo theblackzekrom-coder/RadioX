@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <vector>
 #include <utility>
 
 namespace bridge {
@@ -325,6 +326,45 @@ void parse_external_app(std::string_view json, const std::string& prefix,
         volume <= kMaxExternalAppVolumePercent) {
         out.volume_percent = volume;
     }
+}
+
+// Like the external-app keys, a bad camera value keeps its default.
+void parse_camera(std::string_view json, rattle::CameraOptions& out) {
+    std::string text;
+    if (extract_json_string(json, "cameraKey", text) &&
+        rattle::camera_key_code(text) >= 0) {
+        out.key = text;
+    }
+    if (extract_json_string(json, "cameraButton", text) &&
+        rattle::camera_button_mask(text) >= 0) {
+        out.button = text;
+    }
+    if (extract_json_string(json, "cameraResyncKey", text) &&
+        rattle::camera_key_code(text) >= 0) {
+        out.resync_key = text;
+    }
+    std::vector<int> views;
+    if (extract_json_string(json, "cameraOrder", text) &&
+        rattle::parse_camera_order(text, views)) {
+        out.order = text;
+    }
+    if (extract_json_string(json, "cameraDefault", text) &&
+        rattle::parse_camera_order(text, views) && views.size() == 1) {
+        out.default_view = text;
+    }
+}
+
+void append_camera(std::ostringstream& out, const rattle::CameraOptions& camera) {
+    out << ",\"cameraKey\":";
+    append_json_string(out, camera.key);
+    out << ",\"cameraButton\":";
+    append_json_string(out, camera.button);
+    out << ",\"cameraResyncKey\":";
+    append_json_string(out, camera.resync_key);
+    out << ",\"cameraOrder\":";
+    append_json_string(out, camera.order);
+    out << ",\"cameraDefault\":";
+    append_json_string(out, camera.default_view);
 }
 
 void append_external_app(std::ostringstream& out, const std::string& prefix,
@@ -951,6 +991,7 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     }
     parse_external_app(json, "tidal", out.tidal);
     parse_external_app(json, "ytmusic", out.ytmusic);
+    parse_camera(json, out.camera);
     return true;
 }
 
@@ -1112,6 +1153,7 @@ std::string options_to_json(const PlaybackOptions& options) {
             options.metadata_truncation_length);
     append_external_app(out, "tidal", options.tidal);
     append_external_app(out, "ytmusic", options.ytmusic);
+    append_camera(out, options.camera);
     out << "}";
     return out.str();
 }

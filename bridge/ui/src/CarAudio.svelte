@@ -9,13 +9,28 @@
     'rattle.enable': "Bass rattle",
     'rattle.deadening': "Sound deadening",
     'rattle.camera': "Camera mix",
+    'rattle.auto': "Auto",
     'rattle.interior': "Interior",
     'rattle.exterior': "Exterior",
-    'rattle.cameraHint': "Set by hand: the game does not report the camera.",
+    'rattle.tracking': "Tracking: {view} ({mix} mix)",
+    'rattle.override': "Manual override. Choose Auto to follow the camera controls.",
+    'rattle.resync': "Out of step? Switch the game to its default chase camera, then press {key}.",
+    'rattle.controls': "Follows {key} and controller {button} in the game window.",
+    'rattle.gate.unchecked': "Without Data Out, menu presses are counted too.",
+    'rattle.gate.notDriving': "Not driving: camera presses are ignored.",
+    'rattle.fromTable': "Default from car type: {type}",
+    'rattle.fromFallback': "Car not in the table: default from class and cylinders.",
+    'rattle.unknownCar': "Car #{id}",
+    'rattle.dataOut': "Data Out",
+    'rattle.pps': "Packets per second",
+    'rattle.lastCar': "Last car ID",
+    'rattle.noPackets': "No Data Out packets — check in-game settings (127.0.0.1:{port})",
+    'rattle.portBusy': "Could not open UDP port {port}. Close other telemetry tools and restart the game.",
+    'rattle.notListening': "Data Out listening starts when Bass rattle is on.",
     'rattle.car': "This car's looseness",
     'rattle.carAuto': "Automatic",
-    'rattle.carSaved': "Saved for car #{id}",
-    'rattle.noCar': "No car detected. In game, turn Data Out on (IP 127.0.0.1, port 5300).",
+    'rattle.carSaved': "Saved for this car (#{id})",
+    'rattle.noCar': "No car detected yet.",
     'rattle.emitters': "Emitters",
     'rattle.mute': "Mute {name}",
     'rattle.unmute': "Unmute {name}",
@@ -122,17 +137,30 @@
     <div class="stack">
       <span>{text('rattle.camera')}</span>
       <div class="segments">
-        {#each ['interior', 'exterior'] as camera}
-          <button type="button" class:active={state.camera === camera}
-                  aria-pressed={state.camera === camera}
+        {#each ['auto', 'interior', 'exterior'] as camera}
+          <button type="button" class:active={state.cameraMode === camera}
+                  aria-pressed={state.cameraMode === camera}
                   onclick={() => send({ camera })}>{text(`rattle.${camera}`)}</button>
         {/each}
       </div>
-      <small>{text('rattle.cameraHint')}</small>
+      {#if state.cameraMode === 'auto'}
+        <span class="tracking">{text('rattle.tracking', { view: state.tracking.name,
+          mix: text(`rattle.${state.tracking.mix}`).toLowerCase() })}</span>
+        <small>{text('rattle.controls', { key: state.tracking.key, button: state.tracking.button })}</small>
+        {#if state.tracking.resyncKey !== 'None'}
+          <small>{text('rattle.resync', { key: state.tracking.resyncKey })}</small>
+        {/if}
+        {#if state.tracking.gate !== 'open'}
+          <small>{text(`rattle.gate.${state.tracking.gate}`)}</small>
+        {/if}
+      {:else}
+        <small>{text('rattle.override')}</small>
+      {/if}
     </div>
 
     <div class="stack">
       {#if state.car.ordinal > 0}
+        <strong class="car-name">{state.car.name || text('rattle.unknownCar', { id: state.car.ordinal })}</strong>
         <span class="row"><span>{text('rattle.car')}</span>
           <output>{dragging.car ?? state.car.looseness}%</output></span>
         <input type="range" min="10" max="200" step="5" aria-label={text('rattle.car')}
@@ -143,13 +171,30 @@
           <span class="row"><small>{text('rattle.carSaved', { id: state.car.ordinal })}</small>
             <button type="button" class="link"
                     onclick={() => send({ carLooseness: null })}>{text('rattle.carAuto')}</button></span>
+        {:else if state.car.basis === 'table'}
+          <small>{text('rattle.fromTable', { type: state.car.type || '—' })}</small>
         {:else}
-          <small>#{state.car.ordinal} · {text('rattle.carAuto')}</small>
+          <small>{text('rattle.fromFallback')}</small>
         {/if}
       {:else}
         <small>{text('rattle.noCar')}</small>
       {/if}
     </div>
+
+    <section class="stack dataout">
+      <h3>{text('rattle.dataOut')}</h3>
+      <span class="row"><span>{text('rattle.pps')}</span>
+        <output class="pps">{state.dataOut.packetsPerSecond}</output></span>
+      <span class="row"><span>{text('rattle.lastCar')}</span>
+        <output class="last-car">{state.dataOut.lastCarId || '—'}</output></span>
+      {#if state.dataOut.failed}
+        <p class="message" role="status">{text('rattle.portBusy', { port: state.dataOut.port })}</p>
+      {:else if !state.dataOut.listening}
+        <small>{text('rattle.notListening')}</small>
+      {:else if state.dataOut.stale}
+        <p class="message warning" role="status">{text('rattle.noPackets', { port: state.dataOut.port })}</p>
+      {/if}
+    </section>
 
     <h3>{text('rattle.emitters')}</h3>
     <ul>
@@ -231,11 +276,13 @@
   }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .stack { display: flex; flex-direction: column; gap: 6px; }
+  .rattle-panel > * { flex-shrink: 0; }
   .switch input { width: 18px; height: 18px; accent-color: var(--accent); }
   input[type='range'] { width: 100%; accent-color: var(--accent); }
   small { color: var(--text-secondary); font-size: 11px; }
   output { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
-  .segments { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .segments { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .car-name { font-size: 14px; }
   .segments button { padding: 7px; }
   .link { background: none; border: 0; color: var(--accent); font-size: 12px; }
   h3 { font-size: 13px; }

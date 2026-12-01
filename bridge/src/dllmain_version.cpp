@@ -412,6 +412,11 @@ DWORD WINAPI init_thread_proc(LPVOID) {
 
     // Declared before fmod_inject so it outlives the audio callback.
     bridge::rattle::Controller rattle(dll_dir / "spotify-radio", true);
+    // cars.json lists FH5 ordinals; elsewhere class and cylinders decide.
+    if (bridge::active_profile().id == bridge::GameId::FH5) {
+        rattle.load_car_table(dll_dir / "spotify-radio" / "cars.json");
+    }
+    rattle.set_camera_options(options.snapshot().camera);
     bridge::FmodInject fmod_inject(injector, dll_dir);
     fmod_inject.set_rattle(&rattle);
     fmod_inject.start();
@@ -654,29 +659,62 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     // Settings>HUD>Data Out (IP 127.0.0.1, this port). Default 5300 (the common
     // Forza Data Out port); override via spotify-radio/dataout-port.txt.
     bridge::ForzaDataOut dataout;
-    // Car rattle profiles use the same packets. FH6 needs them for nothing
-    // else, so there it only listens if rattle was enabled at startup.
+    // Car Audio uses the same packets. FH6 needs them for nothing else, so
+    // there the port is only opened once rattle is switched on.
     const bool dataout_speed =
         bridge::active_profile().id == bridge::GameId::FH5;
-    if (dataout_speed || rattle.enabled()) {
-        uint16_t dataout_port = 5300;
-        {
-            std::ifstream pf(dll_dir / "spotify-radio" / "dataout-port.txt");
-            int p = 0;
-            if (pf && (pf >> p) && p > 0 && p <= 65535) {
-                dataout_port = static_cast<uint16_t>(p);
-            }
+    uint16_t dataout_port = 5300;
+    {
+        std::ifstream pf(dll_dir / "spotify-radio" / "dataout-port.txt");
+        int p = 0;
+        if (pf && (pf >> p) && p > 0 && p <= 65535) {
+            dataout_port = static_cast<uint16_t>(p);
         }
-        if (dataout_speed) injector.set_external_speed_only(true);
-        dataout.start(
+    }
+    rattle.telemetry_port(dataout_port);
+    auto start_dataout = [&] {
+        const bool listening = dataout.start(
             dataout_port,
             [&injector, dataout_speed](float mps) {
                 if (dataout_speed) injector.push_external_speed_mps(mps);
             },
-            [&rattle](int ordinal, int car_class, int cylinders) {
-                rattle.set_car(ordinal, car_class, cylinders);
+            [&rattle](const bridge::DataOutPacket& packet) {
+                rattle.telemetry(packet);
             });
+        rattle.telemetry_listening(listening, dataout_port);
+    };
+    if (dataout_speed) {
+        injector.set_external_speed_only(true);
+        start_dataout();
     }
+
+    // Watches the camera controls while the game has focus and rattle is on.
+    // It only reads input.
+    std::thread car_audio([&] {
+        bridge::rattle::InputReader reader;
+        bridge::rattle::PressDetector presses;
+        bridge::rattle::CameraOptions camera = options.snapshot().camera;
+        bool tried_dataout = dataout_speed;
+        for (int tick = 0; g_running; ++tick) {
+            const bool enabled = rattle.enabled();
+            if (tick % 50 == 0) {
+                camera = options.snapshot().camera;
+                rattle.set_camera_options(camera);
+                if (enabled && !tried_dataout) {
+                    tried_dataout = true;
+                    start_dataout();
+                }
+            }
+            const bridge::rattle::InputEvents events = presses.step(
+                enabled ? reader.read(camera) : bridge::rattle::InputSample{});
+            if (events.resync) {
+                rattle.camera_resync();
+            } else if (events.camera) {
+                rattle.camera_press();
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    });
 
     std::thread sampler(status_sampler, std::ref(injector), std::ref(fmod_inject),
                         std::ref(sources), std::ref(store));
@@ -727,6 +765,7 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         &rattle);
 
     g_running = false;
+    if (car_audio.joinable()) car_audio.join();
     dataout.stop();
     if (sampler.joinable()) sampler.join();
     if (driving.joinable()) driving.join();

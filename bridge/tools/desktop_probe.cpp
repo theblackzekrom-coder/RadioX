@@ -2,6 +2,10 @@
 //
 //   desktop_probe [--source tidal|ytmusic] [--target app.exe]
 //                 [--seconds N] [--controls] [--serve] [--port N] [--wav out.wav]
+//                 [--dataout N]
+//
+// --dataout listens for Forza Data Out packets on 127.0.0.1:N for Car Audio.
+// The camera controls are not read: they only count in the game's own window.
 //
 // A simulated sink stands in for the game's mixer: it drains audio in real
 // time and reports level, latency and underruns. Nothing is played back.
@@ -9,6 +13,7 @@
 // --controls sends pause, play, next and previous to the target app.
 
 #include "../src/bridge_state.h"
+#include "../src/forza_dataout.h"
 #include "../src/log_file.h"
 #include "../src/options.h"
 #include "../src/rattle_controller.h"
@@ -142,6 +147,7 @@ int main(int argc, char** argv) {
     bool controls = false;
     bool serve = false;
     int port = 8103;
+    int dataout_port = 0;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool has_value = i + 1 < argc;
@@ -152,6 +158,7 @@ int main(int argc, char** argv) {
         else if (arg == "--controls") controls = true;
         else if (arg == "--serve") serve = true;
         else if (arg == "--port" && has_value) port = std::atoi(argv[++i]);
+        else if (arg == "--dataout" && has_value) dataout_port = std::atoi(argv[++i]);
         else {
             std::printf("unknown argument %s\n", arg.c_str());
             return 2;
@@ -217,6 +224,18 @@ int main(int argc, char** argv) {
     // activity meters work in the dashboard. Its output is discarded.
     std::filesystem::remove(dir / "rattle.json", remove_error);
     bridge::rattle::Controller rattle(dir, false);
+    rattle.load_car_table(dir.parent_path().parent_path() / "data" / "cars.json");
+    rattle.set_camera_options(options.snapshot().camera);
+    bridge::ForzaDataOut dataout;
+    if (dataout_port > 0) {
+        const auto udp = static_cast<uint16_t>(dataout_port);
+        rattle.telemetry_listening(
+            dataout.start(udp, [](float) {},
+                          [&rattle](const bridge::DataOutPacket& packet) {
+                              rattle.telemetry(packet);
+                          }),
+            udp);
+    }
     std::thread mixer([&] {
         std::vector<float> block(1024 * 2);
         auto next = std::chrono::steady_clock::now();
@@ -282,6 +301,7 @@ int main(int argc, char** argv) {
         std::printf("wav %s\n", meter.write_wav(wav) ? "written" : "failed");
     }
     g_running = false;
+    dataout.stop();
     if (server.joinable()) server.join();
     publisher.join();
     mixer.join();

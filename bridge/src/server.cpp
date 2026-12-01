@@ -757,6 +757,8 @@ void run_server(const ServerConfig& cfg,
         // restricts who may change them.
         next.tidal = current.tidal;
         next.ytmusic = current.ytmusic;
+        // The camera bindings are edited in the file, not through this API.
+        next.camera = current.camera;
 
         std::string error;
         if (!options.update(next, &error)) {

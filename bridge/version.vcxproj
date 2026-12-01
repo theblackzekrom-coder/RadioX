@@ -68,6 +68,8 @@
     <ClCompile Include="src\log_file.cpp" />
     <ClCompile Include="src\options.cpp" />
     <ClCompile Include="src\radio_source.cpp" />
+    <ClCompile Include="src\camera_tracker.cpp" />
+    <ClCompile Include="src\car_table.cpp" />
     <ClCompile Include="src\rattle_controller.cpp" />
     <ClCompile Include="src\rattle_engine.cpp" />
     <ClCompile Include="src\server.cpp" />
@@ -94,6 +96,10 @@
     <ClInclude Include="src\log_file.h" />
     <ClInclude Include="src\options.h" />
     <ClInclude Include="src\radio_source.h" />
+    <ClInclude Include="src\camera_tracker.h" />
+    <ClInclude Include="src\car_table.h" />
+    <ClInclude Include="src\dataout_packet.h" />
+    <ClInclude Include="src\json_lite.h" />
     <ClInclude Include="src\rattle_controller.h" />
     <ClInclude Include="src\rattle_engine.h" />
     <ClInclude Include="src\rattle_shared.h" />

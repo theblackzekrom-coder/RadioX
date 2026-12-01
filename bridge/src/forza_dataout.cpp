@@ -34,13 +34,6 @@ constexpr int    kOffVelY     = 36;
 constexpr int    kOffVelZ     = 40;
 constexpr int    kMinPacketLen = 44;     // need through VelocityZ
 constexpr float  kMaxPlausibleSpeedMps = 140.0f;  // ~504 km/h
-// Also in the sled prefix: s32 CarOrdinal, CarClass, CarPerformanceIndex,
-// DrivetrainType, NumCylinders.
-constexpr int    kOffCarOrdinal  = 212;
-constexpr int    kOffCarClass    = 216;
-constexpr int    kOffCylinders   = 228;
-constexpr int    kSledPacketLen  = 232;
-
 float read_f32(const char* p) {
     float v;
     std::memcpy(&v, p, sizeof(v));
@@ -52,11 +45,11 @@ float read_f32(const char* p) {
 ForzaDataOut::~ForzaDataOut() { stop(); }
 
 bool ForzaDataOut::start(uint16_t port, SpeedCallback on_speed,
-                         CarCallback on_car) {
+                         PacketCallback on_packet) {
     if (running_.load(std::memory_order_acquire)) return true;
     port_ = port;
     on_speed_ = std::move(on_speed);
-    on_car_ = std::move(on_car);
+    on_packet_ = std::move(on_packet);
 
     WSADATA wsa{};
     // Ref-counted; harmless if the process already initialized Winsock elsewhere.
@@ -117,6 +110,9 @@ void ForzaDataOut::run() {
         }
         if (n < kMinPacketLen) continue;
 
+        DataOutPacket packet;
+        if (on_packet_ && parse_dataout_packet(buf, n, packet)) on_packet_(packet);
+
         int32_t is_race_on = 0;
         std::memcpy(&is_race_on, buf + kOffIsRaceOn, sizeof(is_race_on));
 
@@ -135,14 +131,6 @@ void ForzaDataOut::run() {
             }
         }
         // is_race_on == 0 -> report 0 (stopped) so Night Runners settles to idle.
-
-        if (on_car_ && is_race_on != 0 && n >= kSledPacketLen) {
-            int32_t ordinal = 0, car_class = 0, cylinders = 0;
-            std::memcpy(&ordinal, buf + kOffCarOrdinal, sizeof(ordinal));
-            std::memcpy(&car_class, buf + kOffCarClass, sizeof(car_class));
-            std::memcpy(&cylinders, buf + kOffCylinders, sizeof(cylinders));
-            on_car_(ordinal, car_class, cylinders);
-        }
 
         if (on_speed_) on_speed_(speed);
 

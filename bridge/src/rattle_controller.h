@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include "camera_tracker.h"
+#include "car_table.h"
+#include "dataout_packet.h"
 #include "rattle_engine.h"
 
 #include <array>
@@ -18,9 +21,8 @@ namespace bridge::rattle {
 
 struct SharedBlock;
 
-// Default looseness for a car with no saved profile. Data Out carries no body
-// style or model year, so performance class (0 = D) stands in for age and a
-// big engine in a low class stands in for "muscle".
+// Fallback for a car that is not in cars.json: performance class (0 = D) stands
+// in for age and a big engine in a low class stands in for "muscle".
 float default_looseness(int car_class, int cylinders);
 
 class Controller {
@@ -37,8 +39,19 @@ public:
     void idle();
     bool test_active() const { return engine_.test_active(); }
 
+    // Loads the CarOrdinal table. Call it only for the game the table is for.
+    void load_car_table(const std::filesystem::path& path);
+
     // Telemetry thread. ordinal <= 0 is ignored (menus).
     void set_car(int ordinal, int car_class, int cylinders);
+    void telemetry(const DataOutPacket& packet);
+    void telemetry_port(uint16_t port);  // before any attempt to open it
+    void telemetry_listening(bool listening, uint16_t port);
+
+    // Camera tracking (input thread).
+    void set_camera_options(const CameraOptions& options);
+    void camera_press();   // ignored unless the player is driving, see below
+    void camera_resync();  // back to the default view
 
     // HTTP thread.
     bool enabled() const { return engine_.enabled(); }
@@ -60,6 +73,10 @@ private:
     void load_samples();
     void publish();
     float looseness_locked() const;
+    void apply_camera_locked();
+    // "open": presses count. "notDriving": Data Out says menu or paused, or has
+    // gone quiet. "unchecked": no Data Out yet, so every press counts.
+    const char* camera_gate_locked() const;
 
     std::filesystem::path mod_dir_;
     Engine engine_;
@@ -67,7 +84,15 @@ private:
     mutable std::mutex mutex_;
     bool enabled_ = false;
     int deadening_ = 25;       // percent
-    bool exterior_ = false;
+    enum class CameraMode { Auto, Interior, Exterior };
+    CameraMode camera_mode_ = CameraMode::Auto;
+    CameraCycle camera_;
+    CameraOptions camera_options_;
+    CarTable cars_;
+    DataOutStats telemetry_;
+    bool listening_ = false;
+    bool listen_failed_ = false;
+    uint16_t port_ = 5300;
     std::array<EmitterSetting, kEmitterCount> emitters_{};
     std::map<int, int> car_profiles_;  // CarOrdinal -> looseness percent
     int car_ordinal_ = 0;

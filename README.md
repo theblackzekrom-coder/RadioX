@@ -71,14 +71,45 @@ threshold plays a synthesized rattle for as long as the note lasts. It affects
 only this mod's audio, not the game's engine sounds or its own stations.
 
 - **Sound deadening** raises every threshold and lowers the rattle level.
-- **Camera mix** is chosen by hand; the game does not report the camera.
-  Exterior mutes the doors and dashboard, favours trunk, plate and glass, and
-  low-passes the result.
-- **Car looseness** follows the car when Data Out is on (Settings > HUD and
-  Gameplay > Data Out, IP `127.0.0.1`, port 5300). Data Out carries no model
-  year or body style, so the automatic value comes from performance class, with
-  a bonus for 8+ cylinders up to class A. Move the slider to save a value for
-  one car. On FH6, restart the game after first enabling rattle.
+- **Camera mix** defaults to **Auto**. The game does not report its camera, so
+  the mod watches the camera-cycle controls while the game window has focus
+  (default **Tab** and controller **RB**) and steps through its own list. It
+  reads input only; it never sends or blocks any. With Data Out on, presses in
+  menus and while paused are ignored. If it gets out of step, switch the game to
+  the default chase camera and press **F9**. Interior and Exterior on the
+  dashboard override it. Driver and Cockpit count as interior; Chase, Hood and
+  Bumper as exterior. The exterior mix mutes the doors and dashboard, favours
+  trunk, plate and glass, and low-passes the result.
+- **Car looseness** comes from the car's type and model year (FH5), looked up by
+  Data Out's CarOrdinal in `spotify-radio/cars.json`. A car missing from the
+  table, and every car on FH6, falls back to performance class with a bonus for
+  8+ cylinders up to class A. Moving the slider saves a value for that car, which
+  overrides both.
+- **Data Out** (Settings > HUD and Gameplay > Data Out, IP `127.0.0.1`, port
+  5300) supplies the car. The panel shows packets per second and the last car ID,
+  and warns when nothing has arrived for 3 seconds.
+
+Camera settings live in `spotify-radio/options.json`; edit them while the game
+is closed:
+
+```json
+"cameraKey": "Tab",
+"cameraButton": "RB",
+"cameraResyncKey": "F9",
+"cameraOrder": "chase_near,chase_far,driver,cockpit,hood,bumper",
+"cameraDefault": "chase_far"
+```
+
+Change them if you rebound the camera in game. **The default order has not been
+checked against the game**: cycle through the cameras once, compare with the
+name on the panel, and reorder the list if they differ. Controller buttons are
+read through XInput.
+
+The car table is converted from
+[gradbradice/forza-car-db](https://github.com/gradbradice/forza-car-db)
+(MIT, Copyright (c) 2026 bradice; `LICENSES/forza-car-db-MIT.txt`) with
+`scripts/update-car-table.py`.
+
 - **Test rattle sweep** plays a 28-100 Hz tone through every emitter. The car
   must be tuned to Streamer Mode.
 
@@ -102,7 +133,8 @@ offline play; do not use this online.
 
 Build the add-on with `reshade/addon/build_addon.cmd` (needs the ReShade v6.8.0
 headers). Check the audio engine without the game with
-`bridge/tools/build_rattle_test.cmd`.
+`bridge/tools/build_rattle_test.cmd`, then run
+`bridge\bin\probe\rattle_test.exe bridge\data\cars.json`.
 
 ## Build
 

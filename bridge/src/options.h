@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "camera_tracker.h"
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -76,6 +78,8 @@ struct PlaybackOptions {
     uint32_t metadata_truncation_length = 30; // characters, 10-50
     ExternalAppOptions tidal{"TIDAL.exe", "", 100};
     ExternalAppOptions ytmusic{"brave.exe", "", 100};
+    // Car Audio camera tracking. Edited in options.json only.
+    rattle::CameraOptions camera;
 };
 
 bool is_valid_active_source(std::string_view value);
