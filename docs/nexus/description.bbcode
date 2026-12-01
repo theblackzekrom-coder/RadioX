@@ -1,0 +1,71 @@
+[center][size=5][b]spotify-radio – Tidal & Car Audio Edition[/b][/size]
+[size=3]Tidal and Spotify on the car radio, one-button skip, and trim that rattles with the bass[/size][/center]
+
+[color=#ff5555][size=4][b]SINGLE-PLAYER / OFFLINE ONLY[/b][/size]
+This is an injected DLL (version.dll). It runs inside the game, writes into game memory and reads your controller and keyboard. Using it online may break the game's terms and could get your account penalised. Use it at your own risk, and remove it before playing online.[/color]
+
+[b]Release candidate.[/b] Please report problems with a debug bundle (see below).
+
+This is a modified, unofficial version of [url=https://github.com/matkhl/FH6-Spotify-Radio]matkhl's FH6-Spotify-Radio[/url]. It is not the original mod, and its author does not support it.
+
+[size=4][b]Features[/b][/size]
+[list]
+[*]Radio sources: [b]Tidal[/b], Spotify Connect, YouTube Music, AirPlay, local files and internet radio, on the Streamer Mode station
+[*]Skip with one controller button (tap for next, hold for previous), the keyboard, media keys or your phone
+[*]Car Audio: bass rattle from eight spots in the car, looseness by car type and year, mix that follows your camera
+[*]Optional ReShade screen shake
+[*]Web dashboard on your PC, with optional PIN-protected phone access
+[*]Safe mode hotkey, automatic safe mode after a crash, and a one-click debug bundle
+[/list]
+
+[size=4][b]Requirements[/b][/size]
+[list]
+[*]Forza Horizon 5 (PC)
+[*]Windows 10 (2004 or newer) or Windows 11, 64-bit
+[*]Tidal desktop app and/or Spotify Premium
+[*]Optional: ReShade with full add-on support (screen shake only)
+[/list]
+
+[size=4][b]Install[/b][/size]
+[list=1]
+[*]Close the game.
+[*]If your game folder already has a [b]version.dll[/b], back it up. Only one mod can use that name.
+[*]Extract the zip into the folder that contains ForzaHorizon5.exe.
+[*]Start the game, tune to [b]Streamer Mode[/b] and open [b]http://127.0.0.1:8103[/b] on the same PC.
+[/list]
+Do not use a mod manager that places files elsewhere: version.dll and the spotify-radio folder must sit beside the game's exe.
+
+[b]Tidal:[/b] move the Tidal app to an unused output in Windows Volume mixer (do not mute it), and turn off exclusive mode.
+
+[size=4][b]Controls[/b][/size]
+[list]
+[*]Next: tap D-pad Left / Ctrl+N
+[*]Previous: hold D-pad Left for half a second / Ctrl+B
+[*]Safe mode: Ctrl+Shift+F12
+[/list]
+The game still receives every button, so unbind Forza Link in the controller settings, or map back paddles to Ctrl+N and Ctrl+B in Steam Input. Everything can be changed on the dashboard.
+
+[size=4][b]Data Out (car name and rattle profiles)[/b][/size]
+Settings > HUD and Gameplay > Data Out: On, IP 127.0.0.1, port 5300.
+
+[size=4][b]Update / uninstall[/b][/size]
+Update: close the game and extract over the old files; settings are kept.
+Uninstall: delete version.dll (or restore your backup) and the spotify-radio folder.
+
+[size=4][b]Troubleshooting[/b][/size]
+[list]
+[*][b]No audio:[/b] tune to Streamer Mode, play something in the app, check exclusive mode is off.
+[*][b]No Data Out packets:[/b] check IP and port, close other telemetry tools.
+[*][b]Crash:[/b] the next start is in safe mode. Rename version.dll to run without the mod.
+[*][b]Reporting:[/b] dashboard > Safety and access > Export debug bundle. Look through it before sharing.
+[/list]
+
+[size=4][b]Source, license and credits[/b][/size]
+GPL-3.0. Source: [url=https://github.com/theblackzekrom-coder/FH6-Spotify-Radio]GitHub[/url]
+[list]
+[*]matkhl – the original spotify-radio mod, librespotclib and airplayclib
+[*]g0ldyy – [url=https://github.com/g0ldyy/fh6-universal-radio]fh6-universal-radio[/url] (external audio capture, adapted)
+[*]gradbradice – [url=https://github.com/gradbradice/forza-car-db]forza-car-db[/url] (car table, MIT)
+[*]librespot, cpp-httplib, miniaudio, nlohmann/json, stb, PlayFair, Apple ALAC, Svelte, ReShade
+[/list]
+Not affiliated with or endorsed by Microsoft, Playground Games, Spotify, TIDAL, Apple or Google.

@@ -1,136 +1,145 @@
-# spotify-radio
+# spotify-radio – Tidal & Car Audio Edition
 
-An unofficial source-only Forza Horizon 5/6 mod that replaces the Streamer
-Mode radio audio path with Spotify Connect, Tidal, YouTube Music, AirPlay,
-local files, or internet radio. Playback is controlled from a LAN web
-interface.
+Play **Tidal** or **Spotify** through Forza Horizon 5's radio, skip tracks without
+leaving the road, and hear the car's trim rattle with the bass.
 
-The LAN control API has no authentication. Run it only on a trusted local
-network and do not expose its port to the internet.
+> [!WARNING]
+> **Single-player / offline only.** This is an injected DLL (`version.dll`) that
+> runs inside the game, writes into game memory and reads your controller and
+> keyboard. Using it online may break the game's terms and could get your account
+> penalised. **Use it at your own risk.** Remove it before playing online.
 
-This repository is published as an archival, unmaintained release. It is not
-affiliated with Microsoft, Playground Games, Spotify, or Apple. Game updates
-can invalidate build-specific integration points. Use it at your own risk.
+This is a **modified, unofficial** version of
+[matkhl/FH6-Spotify-Radio](https://github.com/matkhl/FH6-Spotify-Radio)
+("spotify-radio"). It is not the upstream mod and its author does not support it;
+report problems on this repository. Status: **release candidate**.
 
-## Tidal and YouTube Music (captured apps)
+## Features
 
-These two modes capture an app running on the game PC instead of receiving a
-stream:
+- **Radio sources:** Tidal, Spotify Connect, YouTube Music, AirPlay, local files
+  and internet radio, played on the game's Streamer Mode station.
+- **Skip** with one controller button, the keyboard, media keys, or large buttons
+  on a web dashboard. Previous restarts a track that is more than 3 seconds in.
+- **Car Audio:** synthesized rattles from eight spots in the car, driven by the
+  music's bass. Looseness follows the car (FH5 table of car type and year), the
+  mix follows your camera, and optional ReShade screen shake matches it.
+- **Dashboard** at `http://127.0.0.1:8103`, with optional PIN-protected access
+  from your phone.
+- **Safety:** a safe mode hotkey, automatic safe mode after a crash, features
+  that switch themselves off if they fail, and a one-click debug bundle.
 
-- audio through WASAPI process loopback (the app and its child processes);
-- title, artist, album and artwork through Windows media controls (SMTC);
-- pause, play, next and previous through the same media session.
+## Requirements
 
-| Mode | Default target | Typical alternatives |
-| --- | --- | --- |
-| Tidal | `TIDAL.exe` | any app that plays audio |
-| YouTube Music | `brave.exe` | `YouTube Music.exe`, `chrome.exe`, `msedge.exe`, `firefox.exe` |
+- Forza Horizon 5 on PC. (Forza Horizon 6 support is inherited from upstream and
+  untested in this edition; the car table is FH5 only.)
+- Windows 10 version 2004 or newer, or Windows 11, 64-bit.
+- At least one of:
+  - the **Tidal** desktop app (or another player to capture), and/or
+  - **Spotify** with a Premium account.
+- Optional: **ReShade with full add-on support**, for screen shake only.
 
-Change the target under **App settings** in the dashboard. For safety, the
-target can only be changed from the game PC (`http://127.0.0.1:8103`); the
-settings are stored in `spotify-radio/options.json`. If metadata is missing,
-enter the app's exact media session ID there (the field lists detected IDs;
-Firefox needs this).
+## Install
 
-Setup and limits:
+1. Close the game.
+2. Open the game folder (the one with `ForzaHorizon5.exe`).
+3. **If a `version.dll` is already there, back it up.** Another mod may use that
+   name; only one of them can be installed.
+4. Extract the release zip into the game folder, so that `version.dll` and the
+   `spotify-radio` folder sit beside the game's exe. The `optional` folder does
+   nothing unless you use it.
+5. Start the game, tune the car radio to **Streamer Mode** and open
+   `http://127.0.0.1:8103` in a browser on the same PC.
+6. Pick a source with the button at the top left.
 
-- **You will hear the app twice** unless you move it to an output you cannot
-  hear: Windows Settings > System > Sound > Volume mixer, then set the app's
-  output device. Do **not** mute it there, which also silences the capture.
-- Turn off exclusive-mode output in the app; exclusive streams cannot be
-  captured.
-- The app's own volume affects the in-game level; the dashboard has an extra
-  0-300% volume per mode.
-- A browser target captures every tab and window of that browser, and reports
-  whichever media the browser considers current. Use a browser reserved for
-  music, or a desktop app, to keep other sounds off the radio.
-- No seeking: the race-start song offset is unavailable, and "restart" is sent
-  as "previous" once the song is at least three seconds in.
-- Volume normalization and the equalizer do not apply to these modes.
-- Requires Windows 10 version 2004 or newer.
+### Tidal (and YouTube Music)
 
-### Testing without the game
+The mod captures the app's sound and reads its track information from Windows.
 
-`bridge/tools/build_probe.cmd` (from an x64 Native Tools Command Prompt) builds
-`bridge/bin/probe/desktop_probe.exe`. It runs the same sources and dashboard
-against a simulated audio sink; build the UI first.
+- Start playing something in the app.
+- **You would hear it twice**, so move the app to an output you cannot hear:
+  Windows Settings > System > Sound > Volume mixer, then set the app's output
+  device. Do **not** mute it there, which also silences the capture.
+- Turn off exclusive-mode output in the app.
+- The default targets are `TIDAL.exe` and `brave.exe`; change them under **App
+  settings** (on the game PC only). A browser target captures every tab of that
+  browser, so use one reserved for music.
+- There is no seeking, and volume normalization and the equalizer do not apply.
 
-```powershell
-desktop_probe.exe --source tidal --seconds 20          # metadata and audio level
-desktop_probe.exe --source tidal --controls            # also drives playback
-desktop_probe.exe --source ytmusic --serve --seconds 120   # dashboard on :8103
-```
+### Spotify
 
-## Skip controls
+In Spotify on your phone or PC, open the device list and choose **FH6 Radio**
+(the name is the same in FH5). The login is stored in
+`spotify-radio\librespot-cache`; keep that folder private.
 
-Skip without leaving the radio station. These work while driving, in menus and
-while paused (a paused player stays paused).
+## Update
 
-| Input | Next | Previous |
-| --- | --- | --- |
-| Controller (XInput, including Steam Input) | hold left stick click, tap D-pad Down | hold left stick click, tap D-pad Left |
-| Keyboard | Ctrl+N, or the media key | Ctrl+B, or the media key |
-| Dashboard | button at the top | button at the top |
+Close the game and extract the new zip over the old files. The zip contains no
+settings, so yours are kept.
 
-**Previous** restarts the current track if it is more than 3 seconds in, and
-otherwise goes back. Spotify can only go back through tracks played since the
-game started; with none, it restarts. Repeats within 400 ms are ignored. A short
-sound confirms each skip.
+## Uninstall
 
-The mod only reads input, so **FH5 still receives every button you use**. Its
-defaults put an action on all four D-pad directions: Up opens Photo Mode, Right
-changes the radio station, Down activates ANNA and Left opens Forza Link. Down
-and Left are the least disruptive, which is why next is not on Right. Expect
-the ANNA or Forza Link prompt to appear. If you unbind them in the game, or
-unbind Radio Next and want D-pad Right, change the buttons under the sliders
-icon on the dashboard. Left stick click has no default action that we found. The
-arrow keys move FH5's camera, so Ctrl+arrows are not the default hotkeys. These
-bindings come from unofficial control guides and were not checked in the game;
-FH6 may differ.
+1. Close the game.
+2. Delete `version.dll`, or restore the one you backed up.
+3. Delete the `spotify-radio` folder (this removes settings, logs and the saved
+   Spotify login).
+4. If you used screen shake, delete `SpotifyRadioRattle.addon64` and
+   `BassShake.fx`.
 
-Keyboard and controller input counts only while the game window has focus.
-Windows also delivers media keys to whichever app it considers current. When
-that is the captured Tidal or YouTube Music app, the mod leaves the key to
-Windows. If one press still skips twice, turn **Media keys** off.
+## Default bindings
 
-Bindings are validated and saved in `spotify-radio/options.json`
-(`skipPadModifier`, `skipPadNext`, `skipPadPrevious`, `skipKeyNext`,
-`skipKeyPrevious`, `skipMediaKeys`, `skipSound`, `skipSoundVolume`).
+| Action | Controller (XInput, incl. Steam Input) | Keyboard | Dashboard |
+| --- | --- | --- | --- |
+| Next | tap **D-pad Left** | **Ctrl+N** or media key | button at the top |
+| Previous | hold **D-pad Left** ½ s, release | **Ctrl+B** or media key | button at the top |
+| Safe mode | – | **Ctrl+Shift+F12** | Safety and access |
+| Camera follow (read only) | RB | Tab | – |
+| Camera resync | – | F9 | – |
 
-The dashboard listens on every network interface and has no password, so anyone
-on your network can use these buttons and change these settings. Allow it
-through Windows Firewall only on networks you trust.
+Change them under the sliders icon at the top of the dashboard. Keyboard and
+controller input counts only while the game window has focus, and the mod never
+blocks or sends input, so **FH5 still receives every button you use**.
 
-## Car Audio: bass rattle
+**Controller.** FH5 uses D-pad Left for Forza Link (quick chat), so **unbind Forza
+Link in FH5's controller settings** for the button to only skip. The exact menu
+path has not been verified. The dashboard warns whenever a chosen button has a
+known FH5 action.
 
-Open **Car Audio** (bottom right of the dashboard) and switch on **Bass rattle**.
-It is off by default. Eight emitters (trunk lid, license plate, rear glass, both
-doors, dashboard, both mirrors) each listen near their own resonance in the
-radio output, after the equalizer and speed filters. Bass above an emitter's
-threshold plays a synthesized rattle for as long as the note lasts. It affects
-only this mod's audio, not the game's engine sounds or its own stations.
+- *Two-button mode* is optional: hold **right stick click** and tap D-pad Down
+  (next) or Left (previous). The modifier is on the right hand so you can hold it
+  while steering; it sounds the horn.
+- *Conflict-free:* in Steam Input, map a back paddle to **Ctrl+N** and another to
+  **Ctrl+B**, then set the controller option to **Off**.
 
-- **Sound deadening** raises every threshold and lowers the rattle level.
-- **Camera mix** defaults to **Auto**. The game does not report its camera, so
-  the mod watches the camera-cycle controls while the game window has focus
-  (default **Tab** and controller **RB**) and steps through its own list. It
-  reads input only; it never sends or blocks any. With Data Out on, presses in
-  menus and while paused are ignored. If it gets out of step, switch the game to
-  the default chase camera and press **F9**. Interior and Exterior on the
-  dashboard override it. Driver and Cockpit count as interior; Chase, Hood and
-  Bumper as exterior. The exterior mix mutes the doors and dashboard, favours
-  trunk, plate and glass, and low-passes the result.
-- **Car looseness** comes from the car's type and model year (FH5), looked up by
-  Data Out's CarOrdinal in `spotify-radio/cars.json`. A car missing from the
-  table, and every car on FH6, falls back to performance class with a bonus for
-  8+ cylinders up to class A. Moving the slider saves a value for that car, which
-  overrides both.
-- **Data Out** (Settings > HUD and Gameplay > Data Out, IP `127.0.0.1`, port
-  5300) supplies the car. The panel shows packets per second and the last car ID,
-  and warns when nothing has arrived for 3 seconds.
+The FH5 defaults named here come from unofficial control guides.
 
-Camera settings live in `spotify-radio/options.json`; edit them while the game
-is closed:
+**Previous** restarts the track if it is more than 3 seconds in, otherwise goes
+back. Spotify can only go back through tracks played since the game started.
+Repeats within 400 ms are ignored. Skipping while paused stays paused. Windows
+also sends media keys to whichever app it considers current; when that is the
+captured app, the mod leaves the key to Windows.
+
+## Data Out
+
+Data Out tells the mod which car you drive and whether you are driving.
+
+In FH5: **Settings > HUD and Gameplay > Data Out** – On, IP `127.0.0.1`, port
+`5300`.
+
+Open **Car Audio** on the dashboard: packets per second should be well above zero
+while driving, and the car's name appears. To use another port, put the number in
+`spotify-radio\dataout-port.txt` and restart the game.
+
+## Car Audio
+
+Bass Rattle is **on** at a moderate level from the first start. **Sound
+deadening** raises the thresholds and lowers the level. Per car, move **This
+car's looseness** to save your own value. Each emitter can be muted or adjusted,
+and **Test rattle sweep** plays all of them (the car must be on Streamer Mode).
+
+**Camera mix** is **Auto**: the game does not report its camera, so the mod counts
+presses of the camera controls. Press **F9** after switching the game to its
+default chase camera to resynchronise. The order of cameras has to match your
+game; edit it in `spotify-radio\options.json` with the game closed:
 
 ```json
 "cameraKey": "Tab",
@@ -140,116 +149,117 @@ is closed:
 "cameraDefault": "chase_far"
 ```
 
-Change them if you rebound the camera in game. **The default order has not been
-checked against the game**: cycle through the cameras once, compare with the
-name on the panel, and reorder the list if they differ. Controller buttons are
-read through XInput.
+Optional recorded layers: WAV files (16/24-bit or float, up to 10 s) named
+`trunk.wav`, `plate.wav`, `rear_glass.wav`, `door_left.wav`, `door_right.wav`,
+`dash.wav`, `mirror_left.wav` or `mirror_right.wav` in `spotify-radio\rattles\`.
+Resonance, threshold and decay are in `spotify-radio\rattle.json`.
 
-The car table is converted from
-[gradbradice/forza-car-db](https://github.com/gradbradice/forza-car-db)
-(MIT, Copyright (c) 2026 bradice; `LICENSES/forza-car-db-MIT.txt`) with
-`scripts/update-car-table.py`.
+**Screen shake** is off until you switch it on, and needs the files in
+`optional\bass-shake` (see the README there).
 
-- **Test rattle sweep** plays a 28-100 Hz tone through every emitter. The car
-  must be tuned to Streamer Mode.
+## Dashboard
 
-Optional recorded layers: put mono or stereo WAV files (16/24-bit or float, up
-to 10 seconds) in `spotify-radio/rattles/`, named `trunk.wav`, `plate.wav`,
-`rear_glass.wav`, `door_left.wav`, `door_right.wav`, `dash.wav`,
-`mirror_left.wav` or `mirror_right.wav`, then restart the game. None are
-included; use recordings you may use, such as CC0 ones. Resonance, Q, threshold
-and decay can be edited per emitter in `spotify-radio/rattle.json` while the
-game is closed.
+- **Top:** Previous, Play/Pause, Next, and skip settings (sliders icon).
+- **Top left:** choose the audio source.
+- **Bottom right:** Car Audio, and the original options (gear).
+- **Bottom left:** Safety and access: version, safe mode, phone access, debug
+  bundle.
 
-### Screen shake (optional, ReShade)
+### From your phone
 
-`reshade/Shaders/BassShake.fx` jitters the screen edges and, once you place
-their rectangles, the mirrors. `SpotifyRadioRattle.addon64` feeds it the live
-emitter activity. It needs the ReShade build **with full add-on support**.
-Copy the add-on next to the game executable and the shader into
-`reshade-shaders/Shaders/`, enable **BassShake**, and use its **Preview** and
-**Outline** settings to position the mirrors. ReShade add-ons are intended for
-offline play; do not use this online.
+The dashboard only answers this PC until you allow more:
 
-Build the add-on with `reshade/addon/build_addon.cmd` (needs the ReShade v6.8.0
-headers). Check the audio engine without the game with
-`bridge/tools/build_rattle_test.cmd`, then run
-`bridge\bin\probe\rattle_test.exe bridge\data\cars.json`.
+1. On the game PC open **Safety and access** and switch on **Allow LAN access
+   (phone)**. No game restart is needed.
+2. If Windows asks about the firewall, allow **private networks** only.
+3. On a phone on the same network, open the address shown and enter the PIN. The
+   phone remembers it.
 
-## Build
+Anyone on your network with the PIN can control playback and change settings, and
+the connection is plain HTTP, so someone able to watch your network traffic could
+read the PIN. Use it only on a network you trust, never port-forward it, and
+switch it off when you do not need it. LAN settings and the debug bundle are only
+available on the game PC. For a new PIN, close the game and delete `lanPin` from
+`spotify-radio\options.json`.
 
-Requirements: Windows 10/11, Visual Studio 2022 with the v143 C++ toolset,
-Windows SDK, Node.js, and clean Release/x64 builds of:
+## Safe mode
+
+Safe mode switches off Bass Rattle, screen shake and all keyboard and controller
+reading. Music and the dashboard keep working. Media keys still reach apps that
+Windows controls itself, such as Tidal, but no longer skip Spotify. It starts:
+
+- when you press **Ctrl+Shift+F12** in the game, or
+- automatically, if the last session did not end cleanly (a crash, a forced
+  close from Task Manager, or a power cut – even if the mod was not the cause).
+  The optional radio logo replacement is also skipped for that session.
+
+Leave it with the button on the dashboard.
+
+## Troubleshooting
+
+| Problem | What to try |
+| --- | --- |
+| Dashboard does not open | Is the game running? Are `version.dll` and `spotify-radio` beside the exe? Check `spotify-radio\logs\spotify-radio.log` for "cannot listen" (another program uses port 8103). |
+| No audio | Tune to **Streamer Mode** (switch stations away and back). Play something in Tidal, check the app name under App settings, turn off exclusive mode, and do not mute the app in Volume mixer. Menus pause the music by default. |
+| Hearing it twice | Move the app's output device in Volume mixer (see Tidal above). |
+| No Data Out packets | Data Out on, IP `127.0.0.1`, port `5300`; close other telemetry tools using the port; drive (menus send little). |
+| Skip does nothing | The game window must have focus. The controller must appear as XInput (enable Steam Input for others). Check you are not in safe mode. |
+| One press skips twice | Turn **Media keys** off. |
+| Game crashed | Start it again: the mod starts in safe mode. Export a debug bundle. If it keeps crashing, rename `version.dll` to run without the mod. |
+| A red "stopped" banner | That feature hit an error and is off until restart; the rest keeps running. Export a debug bundle. |
+| Phone cannot connect | LAN access on, same network (not a guest network), firewall allows the game on private networks, use the shown address. |
+
+### Debug bundle
+
+**Safety and access > Export debug bundle** (on the game PC) downloads a zip with
+the logs, your settings with the PIN removed, and version details. Your user
+folder, PC name and e-mail addresses are blanked, but logs can still name songs,
+files and devices: look before sharing. Saved logins are never included. Without
+the dashboard, send the files in `spotify-radio\logs` (not `librespot-cache`).
+
+Logs are capped at four files of 2 MB; the previous session's log is kept.
+
+## Build from source
+
+Requirements: Visual Studio 2022 C++ build tools (v143), Windows SDK, Node.js,
+and these cloned beside this repository, the first two built `Release|x64` with
+the static runtime (`/MT`):
 
 - [librespotclib](https://github.com/matkhl/librespotclib)
 - [airplayclib](https://github.com/matkhl/airplayclib)
-
-The mod links both libraries statically. Build all three projects with the v143
-toolset and the static multithreaded runtime (`/MT`); mixing CRT variants is not
-supported.
-
-The easiest manual Visual Studio setup is:
-
-1. Open and build `librespotclib.sln` in `Release|x64`.
-2. Open and build `airplayclib.sln` in `Release|x64`.
-3. Copy the resulting public headers and static libraries into this repository:
-
-```text
-librespotclib/include/librespotc/librespotc.h -> bridge/vendor/librespotc/librespotc.h
-librespotclib/bin/librespotc.lib               -> bridge/vendor/lib/librespotc.lib
-airplayclib/include/airplayc/airplayc.h        -> bridge/vendor/airplayc/airplayc.h
-airplayclib/bin/airplayc.lib                   -> bridge/vendor/lib/airplayc.lib
-```
-
-Those destination directories are present in a clean checkout and already
-configured as include and library search paths. The copied headers and binaries
-remain ignored by Git.
-
-If all three repositories are cloned side by side under the same parent
-directory, copying is unnecessary: the project also searches the two library
-repositories' `include` and `bin` directories by default. Arbitrary layouts can
-use `LibrespotcRoot` and `AirplaycRoot` overrides.
+- [ReShade](https://github.com/crosire/reshade) tag `v6.8.0`, as `reshade-sdk`
+  (or set `RESHADE_SDK`)
 
 ```powershell
-cd bridge/ui
-npm ci
-npm run build
-
-cd ../..
-msbuild bridge/bridge.sln /m /p:Configuration=Release /p:Platform=x64 `
-  /p:LibrespotcRoot=C:\path\to\librespotclib `
-  /p:AirplaycRoot=C:\path\to\airplayclib
+scripts\build.ps1           # dashboard, version.dll, test tools, add-on
+scripts\test.ps1            # build and run all tests without the game
+scripts\stage-release.ps1   # package dist\<name>-v<version>.zip
+scripts\release.ps1 -DryRun # everything a release does, without publishing
 ```
 
-Each overridden root must contain the library's public `include` directory and
-a Release/x64 static library in `bin` (`librespotc.lib` or `airplayc.lib`). For
-nonstandard output directories, also set `LibrespotcLibDir` or
-`AirplaycLibDir`.
+The version and release name are set in `version.json`. In-game checks are listed
+in `TESTING.md`.
 
-The DLL is written to `bridge/bin/version.dll`. No compiled dependencies or
-game files are included in this source repository.
-
-`scripts/stage-release.ps1` packages a built tree into
-`dist/spotify-radio.zip`. Extract it into the game folder, next to
-`ForzaHorizon5.exe` or `forzahorizon6.exe`.
-
-## Status
-
-The final public snapshot was build-checked from a clean repository. Runtime
-compatibility still depends on the game build and must be verified manually.
-Issues and pull requests may not receive a response.
+`bridge\bin\probe\desktop_probe.exe` runs the sources and dashboard without the
+game: `desktop_probe.exe --source tidal --serve --port 8190 --seconds 120`.
 
 ## Credits
 
-- [matkhl/FH6-Spotify-Radio](https://github.com/matkhl/FH6-Spotify-Radio): the
-  mod this builds on.
+- [matkhl/FH6-Spotify-Radio](https://github.com/matkhl/FH6-Spotify-Radio) by
+  matkhl and contributors: the mod this builds on, with librespotclib and
+  airplayclib. Dashboard credit: Made by Big John.
 - [g0ldyy/fh6-universal-radio](https://github.com/g0ldyy/fh6-universal-radio):
-  the external-audio capture and media-session code adapted for the Tidal and
-  YouTube Music modes.
+  the capture and media-session code adapted for the Tidal and YouTube Music
+  modes.
+- [gradbradice/forza-car-db](https://github.com/gradbradice/forza-car-db) (MIT,
+  bradice): the car table.
+- librespot, cpp-httplib, miniaudio, nlohmann/json, stb, PlayFair, Apple ALAC,
+  Svelte and ReShade: see `THIRD_PARTY_NOTICES.md`.
 
 ## License
 
-GPL-3.0-only. See `LICENSE` and `THIRD_PARTY_NOTICES.md` for contributor and
-third-party terms.
+GPL-3.0-only. See `LICENSE`, `THIRD_PARTY_NOTICES.md` and `LICENSES\`.
+Copyright (c) 2026 matkhl and the contributors of this edition.
 
-Copyright (c) 2026 matkhl.
+Forza Horizon, Spotify, AirPlay, TIDAL and YouTube Music are trademarks of their
+owners. This project is not affiliated with or endorsed by any of them.

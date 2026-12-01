@@ -4,5 +4,9 @@
   "slug": "spotify-radio-tidal-car-audio",
   "forkRepo": "theblackzekrom-coder/FH6-Spotify-Radio",
   "upstreamRepo": "matkhl/FH6-Spotify-Radio",
-  "releaseBranch": "feature/bass-rattle"
+  "releaseBranch": "feature/bass-rattle",
+  "libraries": {
+    "librespotclib": "85a8d175897356186fe0fcb5dc99a6eb8874db7c",
+    "airplayclib": "fe832c7885753f0d84eefc01b39b91c33b0b6358"
+  }
 }

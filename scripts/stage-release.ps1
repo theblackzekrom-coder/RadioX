@@ -1,70 +1,80 @@
-# Packages a built tree into dist\spotify-radio.zip, laid out for extraction
-# into the game folder. Build bridge\ui and the Release|x64 solution first.
-param(
-    [string]$Version = 'car-audio-3',
-    [string]$LibrespotcRoot,
-    [string]$AirplaycRoot
-)
-$ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
-if (-not $LibrespotcRoot) { $LibrespotcRoot = Join-Path $root '..\librespotclib' }
-if (-not $AirplaycRoot) { $AirplaycRoot = Join-Path $root '..\airplayclib' }
+# Packages a built tree into dist\<slug>-v<version>.zip, laid out for extraction
+# into the game folder. Run scripts\build.ps1 first (or scripts\release.ps1,
+# which does everything).
+#
+#   version.dll
+#   spotify-radio\          dashboard, languages, car table, licenses
+#   optional\bass-shake\    ReShade add-on and shader; copied by hand if wanted
+. (Join-Path $PSScriptRoot 'common.ps1')
 
-$dll = Join-Path $root 'bridge\bin\version.dll'
-$ui = Join-Path $root 'bridge\ui\dist'
-foreach ($required in $dll, (Join-Path $ui 'index.html')) {
+$dll = Join-Path $Root 'bridge\bin\version.dll'
+$ui = Join-Path $Root 'bridge\ui\dist'
+$addon = Join-Path $Root 'reshade\bin\SpotifyRadioRattle.addon64'
+foreach ($required in $dll, (Join-Path $ui 'index.html'), $addon) {
     if (-not (Test-Path $required)) { throw "Missing build output: $required" }
 }
 
-$stage = Join-Path $root 'dist\release'
-$zip = Join-Path $root 'dist\spotify-radio.zip'
+$dist = Join-Path $Root 'dist'
+$stage = Join-Path $dist 'release'
+$zip = Join-Path $dist "$($VersionInfo.slug)-v$($VersionInfo.version).zip"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 $mod = Join-Path $stage 'spotify-radio'
 $licenses = Join-Path $mod 'licenses'
-New-Item -ItemType Directory -Force (Join-Path $mod 'ui'), $licenses | Out-Null
+$shake = Join-Path $stage 'optional\bass-shake'
+New-Item -ItemType Directory -Force (Join-Path $mod 'ui'), $licenses, $shake | Out-Null
 
 Copy-Item $dll $stage
 Copy-Item -Recurse $ui (Join-Path $mod 'ui\dist')
-Copy-Item -Recurse (Join-Path $root 'bridge\locales') (Join-Path $mod 'locales')
-Set-Content -Encoding ascii (Join-Path $mod 'ui\dist\release.json') `
-    "{`"version`": `"$Version`"}"
-
-Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD_PARTY_NOTICES.md'),
-    (Join-Path $root 'README.md') $licenses
-Copy-Item (Join-Path $root 'LICENSES\*') $licenses
-# Notices of the statically linked libraries.
-foreach ($library in $LibrespotcRoot, $AirplaycRoot) {
-    $name = Split-Path (Resolve-Path $library) -Leaf
-    $target = New-Item -ItemType Directory -Force (Join-Path $licenses $name)
-    Copy-Item (Join-Path $library 'LICENSE'),
-        (Join-Path $library 'THIRD_PARTY_NOTICES.md') $target
-    Get-ChildItem -Recurse -File (Join-Path $library 'deps'),
-        (Join-Path $library 'LICENSES') -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match 'LICENSE|COPYING|NOTICE|\.txt$' } |
-        ForEach-Object {
-            Copy-Item $_.FullName (Join-Path $target "$($_.Directory.Name)-$($_.Name)")
-        }
-}
-
+Copy-Item -Recurse (Join-Path $Root 'bridge\locales') (Join-Path $mod 'locales')
+Copy-Item -Recurse (Join-Path $Root 'bridge\logos') (Join-Path $mod 'logos')
 # CarOrdinal table for Car Audio (source and license are noted inside).
-Copy-Item (Join-Path $root 'bridge\data\cars.json') $mod
+Copy-Item (Join-Path $Root 'bridge\data\cars.json') $mod
+Copy-Item (Join-Path $Root 'README.md'), (Join-Path $Root 'CHANGELOG.md') $mod
+
+Copy-Item (Join-Path $Root 'LICENSE'), (Join-Path $Root 'THIRD_PARTY_NOTICES.md') $licenses
+Copy-Item (Join-Path $Root 'LICENSES\*') $licenses
+$source = @(
+    "$($VersionInfo.name) $($VersionInfo.version) - GPL-3.0-only",
+    '',
+    'Complete corresponding source:',
+    "  https://github.com/$($VersionInfo.forkRepo) at tag v$($VersionInfo.version)"
+)
+foreach ($library in $VersionInfo.libraries.PSObject.Properties) {
+    $source += "  https://github.com/matkhl/$($library.Name) at commit $($library.Value)"
+}
+$source += '', 'The release page also attaches source archives of both libraries.'
+Set-Content -Encoding utf8 (Join-Path $licenses 'SOURCE.txt') $source
 
 # Folder for the user's optional rattle samples.
 $rattles = New-Item -ItemType Directory -Force (Join-Path $mod 'rattles')
 Set-Content -Encoding ascii (Join-Path $rattles 'README.txt') `
     ('Optional WAV layers: trunk, plate, rear_glass, door_left, door_right, ' +
-     'dash, mirror_left, mirror_right (.wav). See licenses\README.md.')
+     'dash, mirror_left, mirror_right (.wav). See ..\README.md.')
 
-# Optional ReShade screen shake. Kept in its own folder so that extracting the
-# zip never touches an existing ReShade installation.
-$addon = Join-Path $root 'reshade\bin\SpotifyRadioRattle.addon64'
-if (Test-Path $addon) {
-    $shake = New-Item -ItemType Directory -Force (Join-Path $stage 'bass-shake-optional')
-    Copy-Item $addon, (Join-Path $root 'reshade\Shaders\BassShake.fx') $shake
-} else {
-    Write-Warning 'ReShade add-on not built; zip has no screen shake files.'
+# Optional screen shake, kept apart so extracting never touches a ReShade install.
+Copy-Item $addon, (Join-Path $Root 'reshade\Shaders\BassShake.fx'),
+    (Join-Path $Root 'reshade\README.md') $shake
+Copy-Item (Join-Path $Root 'LICENSE'),
+    (Join-Path $Root 'LICENSES\reshade-BSD-3-Clause.txt') $shake
+
+# Nothing personal may ship.
+$forbidden = Get-ChildItem -Recurse -File $stage | Where-Object {
+    $_.Name -match '^(options|rattle|radio-stations)\.json$|\.log$|^session\.state$|credentials'
 }
+if ($forbidden) { throw "User files in the package: $($forbidden.FullName -join ', ')" }
 
+# Written entry by entry: Compress-Archive on Windows PowerShell stores
+# backslashes, which some unzip tools and mod managers reject.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
-Write-Output "Staged $zip"
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+    $base = (Resolve-Path $stage).Path.Length + 1
+    foreach ($file in Get-ChildItem -Recurse -File $stage | Sort-Object FullName) {
+        $name = $file.FullName.Substring($base).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, $file.FullName, $name, 'Optimal')
+    }
+} finally { $archive.Dispose() }
+Write-Host "Staged $zip"
+$zip
