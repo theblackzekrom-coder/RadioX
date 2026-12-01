@@ -69,7 +69,7 @@ await run(async () => {
     check(!open, 'not listening on the network by default');
   }
   const rattle = await (await fetch(base + '/api/rattle')).json();
-  check(rattle.enabled === true && rattle.shake === false, 'first-run rattle on, shake off');
+  check(rattle.enabled === true && rattle.shake === true, 'first-run rattle and shake on');
   check((await child.exited) === 0, 'the host exits normally');
   check(marker() === 'clean', 'a normal exit is marked clean');
   const log = readFileSync(join(mod, 'logs', 'radiox.log'), 'utf8');
