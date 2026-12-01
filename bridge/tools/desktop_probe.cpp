@@ -1,0 +1,292 @@
+// Runs the Tidal / YouTube Music sources and the dashboard without the game.
+//
+//   desktop_probe [--source tidal|ytmusic] [--target app.exe]
+//                 [--seconds N] [--controls] [--serve] [--port N] [--wav out.wav]
+//
+// A simulated sink stands in for the game's mixer: it drains audio in real
+// time and reports level, latency and underruns. Nothing is played back.
+// --serve exposes the dashboard on port 8103 (all interfaces, like the mod).
+// --controls sends pause, play, next and previous to the target app.
+
+#include "../src/bridge_state.h"
+#include "../src/log_file.h"
+#include "../src/options.h"
+#include "../src/rattle_controller.h"
+#include "../src/server.h"
+#include "../src/source_manager.h"
+#include "../src/tidal_source.h"
+
+#include <Windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr double kBytesPerSecond = 44100.0 * 4;
+
+class MeterSink {
+public:
+    bool feed(const int16_t* samples, size_t frames, float gain) {
+        std::lock_guard lock(mtx_);
+        drain_locked();
+        level_ += static_cast<double>(frames * 4);
+        peak_buffered_ = std::max(peak_buffered_, level_);
+        frames_ += frames;
+        for (size_t i = 0; i < frames * 2; ++i) {
+            const double v = samples[i] * gain / 32768.0;
+            peak_ = std::max(peak_, std::fabs(v));
+            square_sum_ += v * v;
+        }
+        samples_ += frames * 2;
+        if (record_) pcm_.insert(pcm_.end(), samples, samples + frames * 2);
+        return true;
+    }
+
+    size_t buffered() {
+        std::lock_guard lock(mtx_);
+        drain_locked();
+        return static_cast<size_t>(level_) & ~size_t{3};
+    }
+
+    // Statistics since the previous call.
+    std::string report() {
+        std::lock_guard lock(mtx_);
+        drain_locked();
+        const double rms =
+            samples_ ? std::sqrt(square_sum_ / samples_) : 0.0;
+        auto db = [](double v) { return v > 0 ? 20 * std::log10(v) : -120.0; };
+        char buf[160];
+        std::snprintf(buf, sizeof(buf),
+                      "frames=%6llu rms=%7.1fdB peak=%7.1fdB "
+                      "buffered<=%3.0fms underruns=%llu",
+                      static_cast<unsigned long long>(frames_), db(rms),
+                      db(peak_), peak_buffered_ / kBytesPerSecond * 1000,
+                      static_cast<unsigned long long>(underruns_));
+        frames_ = samples_ = underruns_ = 0;
+        peak_ = square_sum_ = peak_buffered_ = 0;
+        return buf;
+    }
+
+    void record() { record_ = true; }
+
+    bool write_wav(const std::filesystem::path& path) {
+        std::lock_guard lock(mtx_);
+        std::ofstream out(path, std::ios::binary);
+        const uint32_t bytes = static_cast<uint32_t>(pcm_.size() * 2);
+        auto u32 = [&](uint32_t v) { out.write(reinterpret_cast<char*>(&v), 4); };
+        auto u16 = [&](uint16_t v) { out.write(reinterpret_cast<char*>(&v), 2); };
+        out.write("RIFF", 4); u32(36 + bytes); out.write("WAVEfmt ", 8);
+        u32(16); u16(1); u16(2); u32(44100); u32(176400); u16(4); u16(16);
+        out.write("data", 4); u32(bytes);
+        out.write(reinterpret_cast<const char*>(pcm_.data()), bytes);
+        return static_cast<bool>(out);
+    }
+
+private:
+    void drain_locked() {
+        const auto now = std::chrono::steady_clock::now();
+        const double used =
+            std::chrono::duration<double>(now - last_).count() * kBytesPerSecond;
+        last_ = now;
+        if (level_ > 0 && used >= level_) ++underruns_;
+        level_ = std::max(0.0, level_ - used);
+    }
+
+    std::mutex mtx_;
+    std::chrono::steady_clock::time_point last_ =
+        std::chrono::steady_clock::now();
+    double level_ = 0, peak_buffered_ = 0, peak_ = 0, square_sum_ = 0;
+    uint64_t frames_ = 0, samples_ = 0, underruns_ = 0;
+    std::atomic<bool> record_{false};
+    std::vector<int16_t> pcm_;
+};
+
+std::atomic<bool> g_running{true};
+
+void print_status(bridge::ExternalAppSource& source, MeterSink& sink,
+                  const char* label) {
+    const auto track = source.last_track();
+    const auto position = source.current_position_ms();
+    std::printf("[%-8s] connected=%d playing=%d pos=%s/%us art=%zuB %s\n",
+                label, source.is_connected(), source.is_playing(),
+                position ? std::to_string(*position / 1000).c_str() : "?",
+                track.duration_ms / 1000, track.artwork_bytes.size(),
+                track.artwork_mime.c_str());
+    std::printf("           title=\"%s\" artist=\"%s\" album=\"%s\"\n",
+                track.title.c_str(), track.artist.c_str(), track.album.c_str());
+    std::printf("           %s\n", sink.report().c_str());
+    std::fflush(stdout);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+    std::string id = "tidal";
+    std::string target;
+    std::filesystem::path wav;
+    int seconds = 15;
+    bool controls = false;
+    bool serve = false;
+    int port = 8103;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        const bool has_value = i + 1 < argc;
+        if (arg == "--source" && has_value) id = argv[++i];
+        else if (arg == "--target" && has_value) target = argv[++i];
+        else if (arg == "--seconds" && has_value) seconds = std::atoi(argv[++i]);
+        else if (arg == "--wav" && has_value) wav = argv[++i];
+        else if (arg == "--controls") controls = true;
+        else if (arg == "--serve") serve = true;
+        else if (arg == "--port" && has_value) port = std::atoi(argv[++i]);
+        else {
+            std::printf("unknown argument %s\n", arg.c_str());
+            return 2;
+        }
+    }
+    if (id != "tidal" && id != "ytmusic") return 2;
+
+    wchar_t module[MAX_PATH];
+    GetModuleFileNameW(nullptr, module, MAX_PATH);
+    const auto dir = std::filesystem::path(module).parent_path();
+    bridge::log::init(dir / "desktop_probe.log", "probe");
+
+    bridge::BridgeStateStore store;
+    // Every run starts from defaults; an override must not stick to the next.
+    std::error_code remove_error;
+    std::filesystem::remove(dir / "options.json", remove_error);
+    bridge::PlaybackOptionsStore options(dir / "options.json");
+    options.load();
+    {
+        auto next = options.snapshot();
+        next.active_source = id;
+        if (!target.empty()) {
+            (id == "tidal" ? next.tidal : next.ytmusic).target_exe = target;
+        }
+        std::string error;
+        if (!options.update(next, &error)) {
+            std::printf("invalid settings: %s\n", error.c_str());
+            return 2;
+        }
+    }
+
+    MeterSink meter;
+    if (!wav.empty()) meter.record();
+    const bridge::ExternalAppSource::Sink sink{
+        [&](const int16_t* s, size_t f, float g) { return meter.feed(s, f, g); },
+        [&] { return meter.buffered(); },
+        [] { return true; }};
+    auto settings = [](const bridge::ExternalAppOptions& app) {
+        return bridge::ExternalAppSource::Settings{
+            app.target_exe, app.media_session_id, app.volume_percent};
+    };
+    bridge::ExternalAppSource tidal("tidal", "Tidal", sink,
+                                    settings(options.snapshot().tidal));
+    bridge::ExternalAppSource ytmusic("ytmusic", "YouTube Music", sink,
+                                      settings(options.snapshot().ytmusic));
+    auto& source = id == "tidal" ? tidal : ytmusic;
+
+    bridge::SourceManager sources;
+    sources.set_state_store(&store);
+    sources.register_source(tidal);
+    sources.register_source(ytmusic);
+    sources.switch_to(id);
+    sources.activate_current_source();
+
+    std::thread publisher([&] {
+        while (g_running) {
+            sources.publish_source_states();
+            std::this_thread::sleep_for(500ms);
+        }
+    });
+
+    // Stands in for the game's audio callback so the Car Audio test sweep and
+    // activity meters work in the dashboard. Its output is discarded.
+    std::filesystem::remove(dir / "rattle.json", remove_error);
+    bridge::rattle::Controller rattle(dir, false);
+    std::thread mixer([&] {
+        std::vector<float> block(1024 * 2);
+        auto next = std::chrono::steady_clock::now();
+        while (g_running) {
+            std::fill(block.begin(), block.end(), 0.0f);
+            rattle.process(block.data(), 1024, 2);
+            next += std::chrono::microseconds(21333);
+            std::this_thread::sleep_until(next);
+        }
+    });
+
+    std::thread server;
+    if (serve) {
+        // Stand in for the game so the dashboard shows its normal controls.
+        store.set_game(true, "desktop-probe", 1, true);
+        store.set_ui_integrity(true);
+        server = std::thread([&] {
+            bridge::ServerConfig cfg;
+            cfg.port = static_cast<uint16_t>(port);
+            const auto bridge_dir = dir.parent_path().parent_path();
+            cfg.ui_dist_dir = bridge_dir / "ui" / "dist";
+            cfg.locales_dir = bridge_dir / "locales";
+            bridge::run_server(
+                cfg, store, options, sources,
+                [&](const bridge::PlaybackOptions& next) {
+                    tidal.configure(settings(next.tidal));
+                    ytmusic.configure(settings(next.ytmusic));
+                },
+                [](const std::string&) { return false; }, g_running, &rattle);
+        });
+        std::printf("Dashboard: http://127.0.0.1:%d\n", port);
+    }
+
+    auto wait = [&](int count, const char* label) {
+        for (int i = 0; i < count; ++i) {
+            std::this_thread::sleep_for(1s);
+            print_status(source, meter, label);
+        }
+    };
+    wait(seconds, "observe");
+    if (controls) {
+        source.pause_at_audio_boundary();
+        std::printf("--> pause\n");
+        wait(4, "paused");
+        source.resume_rewound(1000);
+        std::printf("--> play\n");
+        wait(5, "resumed");
+        std::printf("--> next: %d\n", source.next_track());
+        wait(8, "next");
+        std::printf("--> previous: %d\n", source.previous_track());
+        wait(8, "previous");
+        std::printf("--> restart: %d\n", source.restart_current_track());
+        wait(2, "restart");
+        // Right after a restart, "previous" should reach the earlier song.
+        std::printf("--> previous: %d\n", source.previous_track());
+        wait(5, "previous");
+        source.pause_at_audio_boundary();  // leave the app quiet
+        std::printf("--> pause\n");
+        wait(3, "end");
+    }
+
+    if (!wav.empty()) {
+        std::printf("wav %s\n", meter.write_wav(wav) ? "written" : "failed");
+    }
+    g_running = false;
+    if (server.joinable()) server.join();
+    publisher.join();
+    mixer.join();
+    tidal.shutdown();
+    ytmusic.shutdown();
+    bridge::log::shutdown();
+    return 0;
+}

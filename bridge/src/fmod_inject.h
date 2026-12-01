@@ -29,6 +29,7 @@
 namespace bridge {
 
 class InProcessInjector;
+namespace rattle { class Controller; }
 
 // ── FMOD v110 ABI ───────────────────────────────────────────────────
 // Public layout, version 1.10.x. Size locked by SDK; mismatched cbsize
@@ -267,6 +268,12 @@ public:
     // Mode" is the active source), the native DSP + runtime-mute path is held
     // off so the game's own curated Streamer Mode audio plays untouched.
     void set_injection_gate(std::function<bool()> suppressed);
+
+    // Car Audio bass rattle, mixed in after all other output processing. The
+    // controller must outlive this object.
+    void set_rattle(rattle::Controller* rattle) {
+        rattle_.store(rattle, std::memory_order_release);
+    }
 private:
     // RVA resolution — copied from InProcessInjector::rvas() at init.
     // Every field is an RVA into forzahorizon6.exe; absolute addr =
@@ -394,6 +401,7 @@ private:
     std::atomic<bool>  output_accepting_{false};
     std::atomic<bool>  prebuffer_audio_{false};
     std::atomic<bool>  local_audio_hold_{false};
+    std::atomic<rattle::Controller*> rattle_{nullptr};
 
     mutable std::mutex playback_controls_mtx_;
     std::function<bool()> injection_suppressed_;  // vanilla mode gate

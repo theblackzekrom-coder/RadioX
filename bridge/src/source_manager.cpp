@@ -263,7 +263,9 @@ void SourceManager::service_race_start_offset() {
         pending_race_offset_ms_ = 0;
     };
     if (!source || std::string_view(source->id()) == "airplay" ||
-        std::string_view(source->id()) == "radio") {
+        std::string_view(source->id()) == "radio" ||
+        std::string_view(source->id()) == "tidal" ||
+        std::string_view(source->id()) == "ytmusic") {
         disarm();
         return;
     }

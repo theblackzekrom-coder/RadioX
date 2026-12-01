@@ -307,6 +307,35 @@ bool extract_json_float_array(std::string_view json,
     return true;
 }
 
+// Missing or invalid external-app keys keep their defaults, so a bad value
+// never discards the rest of options.json.
+void parse_external_app(std::string_view json, const std::string& prefix,
+                        ExternalAppOptions& out) {
+    std::string text;
+    if (extract_json_string(json, prefix + "TargetExe", text) &&
+        is_valid_external_target_exe(text)) {
+        out.target_exe = text;
+    }
+    if (extract_json_string(json, prefix + "MediaSessionId", text) &&
+        is_valid_external_media_session_id(text)) {
+        out.media_session_id = text;
+    }
+    uint32_t volume = 0;
+    if (extract_json_u32(json, prefix + "Volume", volume) &&
+        volume <= kMaxExternalAppVolumePercent) {
+        out.volume_percent = volume;
+    }
+}
+
+void append_external_app(std::ostringstream& out, const std::string& prefix,
+                         const ExternalAppOptions& app) {
+    out << ",\"" << prefix << "TargetExe\":";
+    append_json_string(out, app.target_exe);
+    out << ",\"" << prefix << "MediaSessionId\":";
+    append_json_string(out, app.media_session_id);
+    out << ",\"" << prefix << "Volume\":" << app.volume_percent;
+}
+
 } // namespace
 
 bool is_valid_menu_playback(std::string_view value) {
@@ -323,8 +352,9 @@ bool is_valid_volume_normalization(std::string_view value) {
 }
 
 bool is_valid_active_source(std::string_view value) {
-    return value == "spotify" || value == "airplay" || value == "local" ||
-           value == "radio" || value == "vanilla";
+    return value == "spotify" || value == "tidal" || value == "ytmusic" ||
+           value == "airplay" || value == "local" || value == "radio" ||
+           value == "vanilla";
 }
 
 bool is_valid_night_runners_speed_unit(std::string_view value) {
@@ -357,6 +387,38 @@ bool is_valid_local_title_metadata_mode(std::string_view value) {
 
 bool is_valid_local_artist_metadata_mode(std::string_view value) {
     return value == "albumArtist" || value == "folder" || value == "album";
+}
+
+// A bare executable name. The game itself is refused: capturing our own output
+// would feed back.
+bool is_valid_external_target_exe(std::string_view value) {
+    if (value.size() < 5 || value.size() > 128) return false;
+    for (char c : value) {
+        if (static_cast<unsigned char>(c) < 0x20 ||
+            std::string_view("\\/:*?\"<>|").find(c) != std::string_view::npos) {
+            return false;
+        }
+    }
+    std::string lower(value);
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return lower.ends_with(".exe") && lower != "forzahorizon5.exe" &&
+           lower != "forzahorizon6.exe";
+}
+
+bool is_valid_external_media_session_id(std::string_view value) {
+    if (value.size() > 256) return false;
+    for (char c : value) {
+        if (static_cast<unsigned char>(c) < 0x20) return false;
+    }
+    return true;
+}
+
+bool is_valid_external_app_options(const ExternalAppOptions& value) {
+    return is_valid_external_target_exe(value.target_exe) &&
+           is_valid_external_media_session_id(value.media_session_id) &&
+           value.volume_percent <= kMaxExternalAppVolumePercent;
 }
 
 uint32_t sanitize_metadata_truncation_length(uint32_t value) {
@@ -887,6 +949,8 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     } else {
         out.metadata_truncation_length = kDefaultMetadataTruncationLength;
     }
+    parse_external_app(json, "tidal", out.tidal);
+    parse_external_app(json, "ytmusic", out.ytmusic);
     return true;
 }
 
@@ -1046,6 +1110,8 @@ std::string options_to_json(const PlaybackOptions& options) {
         << ",\"metadataTruncationLength\":"
         << sanitize_metadata_truncation_length(
             options.metadata_truncation_length);
+    append_external_app(out, "tidal", options.tidal);
+    append_external_app(out, "ytmusic", options.ytmusic);
     out << "}";
     return out.str();
 }
@@ -1229,6 +1295,11 @@ bool PlaybackOptionsStore::update(const PlaybackOptions& options, std::string* e
     if (options.metadata_truncation_length < kMinMetadataTruncationLength ||
         options.metadata_truncation_length > kMaxMetadataTruncationLength) {
         if (error) *error = "invalid metadataTruncationLength";
+        return false;
+    }
+    if (!is_valid_external_app_options(options.tidal) ||
+        !is_valid_external_app_options(options.ytmusic)) {
+        if (error) *error = "invalid external app settings";
         return false;
     }
     std::lock_guard lock(mtx_);

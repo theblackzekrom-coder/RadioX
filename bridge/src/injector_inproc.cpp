@@ -1027,6 +1027,18 @@ static std::vector<uint32_t> generated_source_icon(std::string_view source,
             uint32_t half = (y - 112) * 58 / 54;
             fill_rect(104 - half, y, 104 + half + 1, y + 1, 0xFF2D7DFFu);
         }
+    } else if (source == "tidal" || source == "ytmusic") {
+        // Generic music note; no third-party trademarks are bundled.
+        const uint32_t color =
+            source == "tidal" ? 0xFFFFFFFFu : 0xFFFF4E45u;
+        fill_circle(70, 150, 28, color);
+        fill_circle(150, 132, 28, color);
+        fill_rect(82, 52, 98, 150, color);
+        fill_rect(162, 34, 178, 132, color);
+        for (uint32_t x = 82; x < 178; ++x) {
+            const uint32_t top = 52 - (x - 82) * 18 / 96;
+            fill_rect(x, top, x + 1, top + 26, color);
+        }
     } else if (source == "local") {
         fill_rect(28, 68, 72, 88, 0xFFFFD15Cu);
         fill_rect(28, 82, 180, 158, 0xFFFFB02Eu);
@@ -1130,6 +1142,13 @@ static RuntimeLogoImage compose_runtime_logo_image(
         } else if (settings.active_source == "local") {
             preferred = settings.logo_dir / "local-files.png";
             fallback = settings.logo_dir / "spotify-white.png";
+        } else if (settings.active_source == "tidal" ||
+                   settings.active_source == "ytmusic") {
+            // Optional user-supplied art; otherwise the generated note.
+            preferred = settings.logo_dir /
+                        (settings.active_source == "tidal"
+                             ? "tidal.png"
+                             : "youtube-music.png");
         } else if (settings.active_source == "radio") {
             preferred = settings.logo_dir / "online-radio.png";
             fallback = settings.logo_dir / "spotify-white.png";
@@ -3041,7 +3060,8 @@ void InProcessInjector::configure_runtime_radio_logo(
     bool artwork_loading) {
     if (spotify_variant != "color") spotify_variant = "white";
     if (active_source != "airplay" && active_source != "local" &&
-        active_source != "radio" && active_source != "vanilla") {
+        active_source != "radio" && active_source != "vanilla" &&
+        active_source != "tidal" && active_source != "ytmusic") {
         active_source = "spotify";
     }
     if (artwork_bytes.size() > 4 * 1024 * 1024) {

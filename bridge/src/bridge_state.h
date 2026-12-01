@@ -21,6 +21,7 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace bridge {
@@ -84,6 +85,22 @@ struct BridgeState {
     float       airplay_volume_db = -15.0f;
     uint32_t    airplay_volume_percent = 50;
     std::string airplay_error;
+
+    // ---- external apps (Tidal, YouTube Music) ----
+    struct ExternalAppState {
+        std::string target_exe;
+        std::string media_session_id;
+        uint32_t volume_percent = 100;
+        bool app_running = false;
+        bool capturing = false;
+        bool session_found = false;
+        bool playing = false;
+        std::string matched_session;
+        std::vector<std::string> sessions;
+        std::string error;
+    };
+    ExternalAppState tidal{"TIDAL.exe"};
+    ExternalAppState ytmusic{"brave.exe"};
 
     // ---- local files ----
     bool        local_available = true;
@@ -211,6 +228,8 @@ public:
                             bool playing, const std::string& device_name,
                             float volume_db, uint32_t volume_percent,
                             const std::string& error);
+    void set_external_source(std::string_view source_id,
+                             const BridgeState::ExternalAppState& state);
     void set_local_source(bool available, bool ready, bool playing,
                           const std::string& music_dir,
                           const std::string& default_music_dir,

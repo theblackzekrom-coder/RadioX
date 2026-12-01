@@ -1,8 +1,9 @@
 # spotify-radio
 
 An unofficial source-only Forza Horizon 5/6 mod that replaces the Streamer
-Mode radio audio path with Spotify Connect, AirPlay, local files, or internet
-radio. Playback is controlled from a LAN web interface.
+Mode radio audio path with Spotify Connect, Tidal, YouTube Music, AirPlay,
+local files, or internet radio. Playback is controlled from a LAN web
+interface.
 
 The LAN control API has no authentication. Run it only on a trusted local
 network and do not expose its port to the internet.
@@ -10,6 +11,98 @@ network and do not expose its port to the internet.
 This repository is published as an archival, unmaintained release. It is not
 affiliated with Microsoft, Playground Games, Spotify, or Apple. Game updates
 can invalidate build-specific integration points. Use it at your own risk.
+
+## Tidal and YouTube Music (captured apps)
+
+These two modes capture an app running on the game PC instead of receiving a
+stream:
+
+- audio through WASAPI process loopback (the app and its child processes);
+- title, artist, album and artwork through Windows media controls (SMTC);
+- pause, play, next and previous through the same media session.
+
+| Mode | Default target | Typical alternatives |
+| --- | --- | --- |
+| Tidal | `TIDAL.exe` | any app that plays audio |
+| YouTube Music | `brave.exe` | `YouTube Music.exe`, `chrome.exe`, `msedge.exe`, `firefox.exe` |
+
+Change the target under **App settings** in the dashboard. For safety, the
+target can only be changed from the game PC (`http://127.0.0.1:8103`); the
+settings are stored in `spotify-radio/options.json`. If metadata is missing,
+enter the app's exact media session ID there (the field lists detected IDs;
+Firefox needs this).
+
+Setup and limits:
+
+- **You will hear the app twice** unless you move it to an output you cannot
+  hear: Windows Settings > System > Sound > Volume mixer, then set the app's
+  output device. Do **not** mute it there, which also silences the capture.
+- Turn off exclusive-mode output in the app; exclusive streams cannot be
+  captured.
+- The app's own volume affects the in-game level; the dashboard has an extra
+  0-300% volume per mode.
+- A browser target captures every tab and window of that browser, and reports
+  whichever media the browser considers current. Use a browser reserved for
+  music, or a desktop app, to keep other sounds off the radio.
+- No seeking: the race-start song offset is unavailable, and "restart" is sent
+  as "previous" once the song is at least three seconds in.
+- Volume normalization and the equalizer do not apply to these modes.
+- Requires Windows 10 version 2004 or newer.
+
+### Testing without the game
+
+`bridge/tools/build_probe.cmd` (from an x64 Native Tools Command Prompt) builds
+`bridge/bin/probe/desktop_probe.exe`. It runs the same sources and dashboard
+against a simulated audio sink; build the UI first.
+
+```powershell
+desktop_probe.exe --source tidal --seconds 20          # metadata and audio level
+desktop_probe.exe --source tidal --controls            # also drives playback
+desktop_probe.exe --source ytmusic --serve --seconds 120   # dashboard on :8103
+```
+
+## Car Audio: bass rattle
+
+Open **Car Audio** (bottom right of the dashboard) and switch on **Bass rattle**.
+It is off by default. Eight emitters (trunk lid, license plate, rear glass, both
+doors, dashboard, both mirrors) each listen near their own resonance in the
+radio output, after the equalizer and speed filters. Bass above an emitter's
+threshold plays a synthesized rattle for as long as the note lasts. It affects
+only this mod's audio, not the game's engine sounds or its own stations.
+
+- **Sound deadening** raises every threshold and lowers the rattle level.
+- **Camera mix** is chosen by hand; the game does not report the camera.
+  Exterior mutes the doors and dashboard, favours trunk, plate and glass, and
+  low-passes the result.
+- **Car looseness** follows the car when Data Out is on (Settings > HUD and
+  Gameplay > Data Out, IP `127.0.0.1`, port 5300). Data Out carries no model
+  year or body style, so the automatic value comes from performance class, with
+  a bonus for 8+ cylinders up to class A. Move the slider to save a value for
+  one car. On FH6, restart the game after first enabling rattle.
+- **Test rattle sweep** plays a 28-100 Hz tone through every emitter. The car
+  must be tuned to Streamer Mode.
+
+Optional recorded layers: put mono or stereo WAV files (16/24-bit or float, up
+to 10 seconds) in `spotify-radio/rattles/`, named `trunk.wav`, `plate.wav`,
+`rear_glass.wav`, `door_left.wav`, `door_right.wav`, `dash.wav`,
+`mirror_left.wav` or `mirror_right.wav`, then restart the game. None are
+included; use recordings you may use, such as CC0 ones. Resonance, Q, threshold
+and decay can be edited per emitter in `spotify-radio/rattle.json` while the
+game is closed.
+
+### Screen shake (optional, ReShade)
+
+`reshade/Shaders/BassShake.fx` jitters the screen edges and, once you place
+their rectangles, the mirrors. `SpotifyRadioRattle.addon64` feeds it the live
+emitter activity. It needs the ReShade build **with full add-on support**.
+Copy the add-on next to the game executable and the shader into
+`reshade-shaders/Shaders/`, enable **BassShake**, and use its **Preview** and
+**Outline** settings to position the mirrors. ReShade add-ons are intended for
+offline play; do not use this online.
+
+Build the add-on with `reshade/addon/build_addon.cmd` (needs the ReShade v6.8.0
+headers). Check the audio engine without the game with
+`bridge/tools/build_rattle_test.cmd`.
 
 ## Build
 
@@ -64,11 +157,23 @@ nonstandard output directories, also set `LibrespotcLibDir` or
 The DLL is written to `bridge/bin/version.dll`. No compiled dependencies or
 game files are included in this source repository.
 
+`scripts/stage-release.ps1` packages a built tree into
+`dist/spotify-radio.zip`. Extract it into the game folder, next to
+`ForzaHorizon5.exe` or `forzahorizon6.exe`.
+
 ## Status
 
 The final public snapshot was build-checked from a clean repository. Runtime
 compatibility still depends on the game build and must be verified manually.
 Issues and pull requests may not receive a response.
+
+## Credits
+
+- [matkhl/FH6-Spotify-Radio](https://github.com/matkhl/FH6-Spotify-Radio): the
+  mod this builds on.
+- [g0ldyy/fh6-universal-radio](https://github.com/g0ldyy/fh6-universal-radio):
+  the external-audio capture and media-session code adapted for the Tidal and
+  YouTube Music modes.
 
 ## License
 

@@ -1,7 +1,7 @@
 // Active audio source selector.
 //
 // Keeps game-state control and UI state source-neutral across Spotify,
-// AirPlay, Local Files, and future bridge-owned PCM sources.
+// Tidal, YouTube Music, AirPlay, Local Files, and future PCM sources.
 
 #pragma once
 

@@ -40,8 +40,10 @@
 #include "source_manager.h"
 #include "spotify_source.h"
 #include "stderr_pump.h"
+#include "tidal_source.h"
 #include "vanilla_source.h"
 #include "forza_dataout.h"
+#include "rattle_controller.h"
 #include "game_profile.h"
 
 #pragma comment(lib, "Psapi.lib")  // GetProcessMemoryInfo (DIAG mem telemetry)
@@ -408,7 +410,10 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         }
     }
 
+    // Declared before fmod_inject so it outlives the audio callback.
+    bridge::rattle::Controller rattle(dll_dir / "spotify-radio", true);
     bridge::FmodInject fmod_inject(injector, dll_dir);
+    fmod_inject.set_rattle(&rattle);
     fmod_inject.start();
 
     bridge::LibrespotConfig lscfg;
@@ -480,6 +485,23 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     }
     local_source.start();
     radio_source.start();
+    const bridge::ExternalAppSource::Sink external_sink{
+        [&fmod_inject](const int16_t* samples, size_t frames, float gain) {
+            return fmod_inject.feed_pcm_s16(
+                samples, frames, bridge::FmodInject::kPcmChannels, gain);
+        },
+        [&fmod_inject]() { return fmod_inject.pcm_buffered_bytes(); },
+        [&fmod_inject]() { return fmod_inject.pcm_accepting(); }};
+    auto external_settings = [](const bridge::ExternalAppOptions& app) {
+        return bridge::ExternalAppSource::Settings{
+            app.target_exe, app.media_session_id, app.volume_percent};
+    };
+    bridge::ExternalAppSource tidal_source(
+        "tidal", "Tidal", external_sink,
+        external_settings(options.snapshot().tidal));
+    bridge::ExternalAppSource ytmusic_source(
+        "ytmusic", "YouTube Music", external_sink,
+        external_settings(options.snapshot().ytmusic));
     bridge::VanillaSource vanilla_source;
     bridge::SourceManager sources;
     sources.set_state_store(&store);
@@ -493,6 +515,8 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         fmod_inject.clear_pcm();
     });
     sources.set_spotify_source(spotify_source);
+    sources.register_source(tidal_source);
+    sources.register_source(ytmusic_source);
     sources.register_source(airplay_source);
     sources.set_local_source(local_source);
     sources.register_source(radio_source);
@@ -543,8 +567,9 @@ DWORD WINAPI init_thread_proc(LPVOID) {
             // source can seek), restart at the offset instead of 0.
             auto o = options.snapshot();
             std::string source_id = sources.active_source_id();
-            if (o.song_start_offset_enabled &&
-                source_id != "airplay" && source_id != "radio") {
+            if (o.song_start_offset_enabled && source_id != "airplay" &&
+                source_id != "radio" && source_id != "tidal" &&
+                source_id != "ytmusic") {
                 uint32_t offset_ms = o.song_start_offset_seconds * 1000u;
                 uint32_t dur = sources.last_track().duration_ms;
                 if (dur == 0 || offset_ms < dur) return sources.seek(offset_ms);
@@ -560,8 +585,9 @@ DWORD WINAPI init_thread_proc(LPVOID) {
             if (source_id == "radio") return false;
             bool ok = sources.next_track();
             auto o = options.snapshot();
-            if (ok && o.song_start_offset_enabled &&
-                source_id != "airplay" && source_id != "radio") {
+            if (ok && o.song_start_offset_enabled && source_id != "airplay" &&
+                source_id != "radio" && source_id != "tidal" &&
+                source_id != "ytmusic") {
                 sources.request_race_start_offset(
                     o.song_start_offset_seconds * 1000u, before);
             }
@@ -628,7 +654,11 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     // Settings>HUD>Data Out (IP 127.0.0.1, this port). Default 5300 (the common
     // Forza Data Out port); override via spotify-radio/dataout-port.txt.
     bridge::ForzaDataOut dataout;
-    if (bridge::active_profile().id == bridge::GameId::FH5) {
+    // Car rattle profiles use the same packets. FH6 needs them for nothing
+    // else, so there it only listens if rattle was enabled at startup.
+    const bool dataout_speed =
+        bridge::active_profile().id == bridge::GameId::FH5;
+    if (dataout_speed || rattle.enabled()) {
         uint16_t dataout_port = 5300;
         {
             std::ifstream pf(dll_dir / "spotify-radio" / "dataout-port.txt");
@@ -637,10 +667,15 @@ DWORD WINAPI init_thread_proc(LPVOID) {
                 dataout_port = static_cast<uint16_t>(p);
             }
         }
-        injector.set_external_speed_only(true);
-        dataout.start(dataout_port, [&injector](float mps) {
-            injector.push_external_speed_mps(mps);
-        });
+        if (dataout_speed) injector.set_external_speed_only(true);
+        dataout.start(
+            dataout_port,
+            [&injector, dataout_speed](float mps) {
+                if (dataout_speed) injector.push_external_speed_mps(mps);
+            },
+            [&rattle](int ordinal, int car_class, int cylinders) {
+                rattle.set_car(ordinal, car_class, cylinders);
+            });
     }
 
     std::thread sampler(status_sampler, std::ref(injector), std::ref(fmod_inject),
@@ -659,7 +694,11 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         store,
         options,
         sources,
-        [&sources, &local_source, &radio_source, &injector, logo_dir](const bridge::PlaybackOptions& next) {
+        [&sources, &local_source, &radio_source, &tidal_source,
+         &ytmusic_source, external_settings, &injector,
+         logo_dir](const bridge::PlaybackOptions& next) {
+            tidal_source.configure(external_settings(next.tidal));
+            ytmusic_source.configure(external_settings(next.ytmusic));
             sources.set_volume_normalization(next.volume_normalization == "on");
             sources.set_equalizer(next.equalizer_enabled, next.equalizer_bands_db);
             sources.set_metadata_truncation(next.metadata_truncation_enabled,
@@ -684,7 +723,8 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         [&librespot](const std::string& access_token) {
             return librespot.authenticate_with_oauth(access_token);
         },
-        g_running);
+        g_running,
+        &rattle);
 
     g_running = false;
     dataout.stop();
@@ -693,6 +733,8 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     if (pump.joinable())    pump.join();
 
     airplay.stop();
+    tidal_source.shutdown();
+    ytmusic_source.shutdown();
     fmod_inject.stop();
     librespot.stop();
     local_source.shutdown();

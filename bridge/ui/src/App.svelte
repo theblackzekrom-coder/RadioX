@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { fly } from 'svelte/transition';
   import { bridgeState, bridgeOnline, init, destroy } from './stores/state.js';
+  import CarAudio from './CarAudio.svelte';
 
   let s        = $derived($bridgeState);
   let online   = $derived($bridgeOnline);
@@ -59,6 +60,23 @@
   });
   let optimisticSource = $state(null);
   let activeSource = $derived(optimisticSource ?? s.activeSource ?? 'spotify');
+
+  // Captured-app sources (Tidal, YouTube Music).
+  const externalSources = [
+    { id: 'tidal', icon: 'waves', presets: [] },
+    { id: 'ytmusic', icon: 'smart_display',
+      presets: ['YouTube Music.exe', 'brave.exe', 'chrome.exe', 'msedge.exe', 'firefox.exe'] },
+  ];
+  const browserExes = ['brave.exe', 'chrome.exe', 'msedge.exe', 'firefox.exe', 'opera.exe', 'vivaldi.exe'];
+  let externalInfo = $derived(externalSources.find(item => item.id === activeSource) ?? null);
+  let externalApp = $derived(externalInfo ? (s[externalInfo.id] ?? {
+    targetExe: '', mediaSessionId: '', volume: 100, appRunning: false,
+    capturing: false, sessionFound: false, playing: false,
+    matchedSession: '', sessions: [], error: '',
+  }) : null);
+  let externalForm = $state(null);   // non-null while the settings form is open
+  let externalMessage = $state('');
+  let externalBusy = $state(false);
 
   // Spotify OAuth ("Log in with Spotify") flow state.
   let oauthBusy = $state(false);        // /oauth/start request in flight
@@ -256,6 +274,22 @@
     'source.airplay': 'AirPlay',
     'source.local': 'Local Files',
     'source.radio': 'Online Radio',
+    'source.tidal': "Tidal",
+    'source.ytmusic': "YouTube Music",
+    'source.waitingApp': "Waiting for app",
+    'external.startPlaying': "Play something in {app}",
+    'external.appNotRunning': "{app} is not running on the game PC",
+    'external.noSession': "Capturing audio, but no media session found",
+    'external.settings': "App settings",
+    'external.targetApp': "App to capture (.exe name)",
+    'external.session': "Media session ID (blank = automatic)",
+    'external.volume': "Volume",
+    'external.save': "Save",
+    'external.saved': "Saved",
+    'external.saveFailed': "Could not save settings",
+    'external.localOnly': "The app can only be changed from the game PC (http://127.0.0.1).",
+    'external.browserWarning': "A browser target captures audio from every tab and window of that browser.",
+    'options.songStartOffsetExternal': "Not available when capturing another app.",
     'source.vanilla': 'Vanilla Streamer Mode',
     'source.vanillaActive': "Game's own radio",
     'source.connected': 'Connected',
@@ -818,7 +852,9 @@
     if (Number(radio.bitrate) > 0) bits.push(`${radio.bitrate} kbps`);
     return bits.join(' ');
   })());
-  let activeSourceCanSeek = $derived(activeSource !== 'airplay' && activeSource !== 'radio');
+  let activeSourceCanSeek = $derived(
+    activeSource !== 'airplay' && activeSource !== 'radio' && !externalInfo
+  );
   let activeSourceCanRestart = $derived(activeSource !== 'radio');
   let activeSourceCanSmartRace = $derived(activeSource !== 'radio');
   let showSourceLabel = $derived(online === true);
@@ -2276,6 +2312,60 @@
     }
   }
 
+  $effect(() => {
+    // Close the settings form when switching modes.
+    activeSource;
+    externalForm = null;
+    externalMessage = '';
+  });
+
+  function toggleExternalSettings() {
+    externalMessage = '';
+    externalForm = externalForm ? null : {
+      targetExe: externalApp.targetExe,
+      mediaSessionId: externalApp.mediaSessionId,
+      volume: externalApp.volume,
+    };
+  }
+
+  async function externalAction(action) {
+    try {
+      await postJsonReliable(`/api/source/${activeSource}/${action}`);
+    } catch {
+      externalMessage = t('external.noSession');
+    }
+  }
+
+  async function saveExternalSettings(event) {
+    event.preventDefault();
+    if (!externalForm || externalBusy) return;
+    externalBusy = true;
+    externalMessage = '';
+    try {
+      const res = await fetch(`/api/source/${activeSource}/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetExe: externalForm.targetExe.trim(),
+          mediaSessionId: externalForm.mediaSessionId.trim(),
+          volume: Math.round(Number(externalForm.volume) || 0),
+        }),
+      });
+      if (res.ok) {
+        externalMessage = t('external.saved');
+      } else if (res.status === 403) {
+        externalMessage = t('external.localOnly');
+      } else {
+        const data = await res.json().catch(() => ({}));
+        externalMessage = data.error || t('external.saveFailed');
+      }
+    } catch {
+      externalMessage = t('external.saveFailed');
+    } finally {
+      externalBusy = false;
+    }
+  }
+
   async function loadRadioManual() {
     try {
       const data = await getJson('/api/source/radio/manual');
@@ -2565,7 +2655,9 @@
           type="button" disabled={!showSourceLabel}
           aria-label={t('aria.audioSource')}
           onclick={toggleSourceMenu}>
-    {#if activeSource === 'vanilla'}
+    {#if externalInfo}
+      <span class="material-icon source-local-icon" aria-hidden="true">{externalInfo.icon}</span>
+    {:else if activeSource === 'vanilla'}
       <span class="material-icon source-local-icon" aria-hidden="true">graphic_eq</span>
     {:else if activeSource === 'local'}
       <span class="material-icon source-local-icon" aria-hidden="true">folder</span>
@@ -2607,6 +2699,19 @@
             : t('source.inactive')}</small>
         </span>
       </button>
+      {#each externalSources as item}
+        <button type="button" class:active={activeSource === item.id}
+                disabled={sourceSwitching}
+                onclick={() => switchSource(item.id)}>
+          <span class="material-icon" aria-hidden="true">{item.icon}</span>
+          <span>
+            <strong>{t(`source.${item.id}`)}</strong>
+            <small>{activeSource === item.id
+              ? (s[item.id]?.capturing ? t('source.connected') : t('source.waitingApp'))
+              : t('source.inactive')}</small>
+          </span>
+        </button>
+      {/each}
       <button type="button" class:active={activeSource === 'airplay'}
               disabled={sourceSwitching}
               onclick={() => switchSource('airplay')}>
@@ -2990,7 +3095,10 @@
         <div class="hero">
           <span class="brand-logo game-title">{gameTitle}</span>
           <span class="link-icon material-icon">link</span>
-          {#if activeSource === 'airplay'}
+          {#if externalInfo}
+            <span class="brand-logo radio-logo material-icon"
+                  aria-label={t(`source.${externalInfo.id}`)}>{externalInfo.icon}</span>
+          {:else if activeSource === 'airplay'}
             <svg class="brand-logo airplay-logo" viewBox="0 0 72 72" aria-label="AirPlay">
               <rect x="10" y="12" width="52" height="34" rx="6" fill="none" stroke="currentColor" stroke-width="5"/>
               <path d="M22 62h28L36 45 22 62z" fill="currentColor"/>
@@ -3011,6 +3119,105 @@
         <!-- intentionally empty -->
       {:else if activeSource === 'vanilla'}
         <!-- Vanilla Streamer Mode: no playback info, just the Forza logo above. -->
+      {:else if externalInfo}
+        <div class="local-widget">
+          <div class="local-player">
+            <div class="np">
+              <div class="np-icon">
+                {#if externalApp.playing && externalApp.capturing}
+                  <div class="eq">
+                    <span class="bar b1"></span>
+                    <span class="bar b2"></span>
+                    <span class="bar b3"></span>
+                  </div>
+                {:else if externalApp.sessionFound}
+                  <span class="material-icon icon-pause" aria-hidden="true">pause_circle</span>
+                {:else}
+                  <span class="material-icon icon-away" aria-hidden="true">{externalInfo.icon}</span>
+                {/if}
+              </div>
+              <div class="np-text">
+                <div class="np-title">{(externalApp.sessionFound && track.title) || t(`source.${externalInfo.id}`)}</div>
+                <div class="np-artist">
+                  {#if externalApp.sessionFound && track.artist}
+                    {track.artist}
+                  {:else if !externalApp.appRunning}
+                    {t('external.appNotRunning', { app: externalApp.targetExe })}
+                  {:else if !externalApp.sessionFound}
+                    {t('external.startPlaying', { app: externalApp.targetExe })}
+                  {/if}
+                </div>
+              </div>
+            </div>
+            {#if externalApp.error}
+              <div class="local-error">{externalApp.error}</div>
+            {/if}
+            <div class="transport">
+              <button type="button" aria-label={t('aria.previous')} disabled={!externalApp.sessionFound}
+                      onclick={() => externalAction('previous')}>
+                <span class="material-icon" aria-hidden="true">skip_previous</span>
+              </button>
+              <button type="button" class="play-button"
+                      aria-label={externalApp.playing ? t('aria.pause') : t('aria.play')}
+                      disabled={!externalApp.sessionFound}
+                      onclick={() => externalAction(externalApp.playing ? 'pause' : 'resume')}>
+                <span class="material-icon" aria-hidden="true">{externalApp.playing ? 'pause' : 'play_arrow'}</span>
+              </button>
+              <button type="button" aria-label={t('aria.next')} disabled={!externalApp.sessionFound}
+                      onclick={() => externalAction('next')}>
+                <span class="material-icon" aria-hidden="true">skip_next</span>
+              </button>
+            </div>
+            <div class="local-secondary">
+              <button type="button" class="external-settings" class:active={externalForm !== null}
+                      aria-label={t('external.settings')} aria-expanded={externalForm !== null}
+                      onclick={toggleExternalSettings}>
+                <span class="material-icon" aria-hidden="true">tune</span>
+                {t('external.settings')}
+              </button>
+            </div>
+            {#if externalForm}
+              <form class="external-form" onsubmit={saveExternalSettings}>
+                <label>
+                  <span>{t('external.targetApp')}</span>
+                  <input type="text" maxlength="128" spellcheck="false"
+                         bind:value={externalForm.targetExe} />
+                </label>
+                {#if externalInfo.presets.length}
+                  <div class="local-secondary">
+                    {#each externalInfo.presets as preset}
+                      <button type="button" class:active={externalForm.targetExe === preset}
+                              onclick={() => externalForm.targetExe = preset}>{preset}</button>
+                    {/each}
+                  </div>
+                {/if}
+                {#if browserExes.includes(externalForm.targetExe.trim().toLowerCase())}
+                  <div class="local-note">{t('external.browserWarning')}</div>
+                {/if}
+                <label>
+                  <span>{t('external.session')}</span>
+                  <input type="text" maxlength="256" spellcheck="false" list="external-sessions"
+                         bind:value={externalForm.mediaSessionId} />
+                  <datalist id="external-sessions">
+                    {#each externalApp.sessions as session}
+                      <option value={session}></option>
+                    {/each}
+                  </datalist>
+                </label>
+                <label>
+                  <span>{t('external.volume')} {externalForm.volume}%</span>
+                  <input type="range" min="0" max="300" step="5" bind:value={externalForm.volume} />
+                </label>
+                <div class="local-secondary">
+                  <button type="submit" disabled={externalBusy}>{t('external.save')}</button>
+                </div>
+              </form>
+            {/if}
+            {#if externalMessage}
+              <div class="local-note">{externalMessage}</div>
+            {/if}
+          </div>
+        </div>
       {:else if activeSource === 'airplay'}
         {#if airplayIcon === 'connect'}
           <div class="np np-prompt">
@@ -3274,6 +3481,8 @@
     {/if}
   </main>
 
+  <CarAudio {t} />
+
   <footer class="credit">
     <a class="discord-link" href="https://discord.gg/NZT9uNdYbM" target="_blank"
        rel="noopener noreferrer" aria-label={t('aria.joinDiscord')}>
@@ -3429,7 +3638,7 @@
                 <span class="choice-label">{t('options.songStartOffset')}</span>
                 <span class="choice-desc">
                   {!activeSourceCanSeek
-                    ? t('options.songStartOffsetAirplay')
+                    ? t(externalInfo ? 'options.songStartOffsetExternal' : 'options.songStartOffsetAirplay')
                     : t('options.songStartOffsetDesc')}
                 </span>
               </div>
@@ -4470,6 +4679,33 @@
   }
   .airplay-widget {
     width: min(92vw, 420px);
+  }
+  .external-settings {
+    white-space: nowrap;
+  }
+  .external-form {
+    display: grid;
+    gap: 0.65rem;
+    padding: 0.75rem;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(18, 18, 18, 0.72);
+  }
+  .external-form label {
+    display: grid;
+    gap: 0.3rem;
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+  }
+  .external-form input[type="text"] {
+    min-width: 0;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.82rem;
   }
   .local-player {
     position: relative;

@@ -1,6 +1,7 @@
 // FmodInject — see header.
 
 #include "fmod_inject.h"
+#include "rattle_controller.h"
 #include "injector_inproc.h"
 #include "game_profile.h"
 #include "log_file.h"
@@ -1711,6 +1712,15 @@ FMOD_RESULT FmodInject::native_dsp_read_cb(FMOD_DSP_STATE*,
                     self->native_dsp_pcm_phase_ = 0.0;
                     self->native_dsp_pcm_have_current_ = false;
                     self->native_dsp_pcm_have_next_ = false;
+                }
+            }
+            // Last stage, so it hears the final (post-EQ, post-filter) signal.
+            // A running test sweep plays even while the radio is silent.
+            if (auto* rattle = self->rattle_.load(std::memory_order_acquire)) {
+                if (gain > 0.0f || rattle->test_active()) {
+                    rattle->process(outbuffer, length, channels);
+                } else {
+                    rattle->idle();
                 }
             }
         } else if (inbuffer) {

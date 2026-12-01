@@ -23,6 +23,9 @@ namespace bridge {
 class ForzaDataOut {
 public:
     using SpeedCallback = std::function<void(float mps)>;
+    // CarOrdinal, CarClass (0 = D) and cylinder count of the current car.
+    using CarCallback =
+        std::function<void(int ordinal, int car_class, int cylinders)>;
 
     ForzaDataOut() = default;
     ~ForzaDataOut();
@@ -32,7 +35,8 @@ public:
     // Bind 127.0.0.1:<port> and spawn the receive thread. `on_speed` is invoked
     // per valid packet with the car speed in m/s (0 while not in a race/freeroam
     // session). Returns false if the socket could not be created/bound.
-    bool start(uint16_t port, SpeedCallback on_speed);
+    bool start(uint16_t port, SpeedCallback on_speed,
+               CarCallback on_car = {});
 
     // Stop the receive thread and release the socket. Idempotent.
     void stop();
@@ -46,6 +50,7 @@ private:
     uintptr_t socket_ = ~static_cast<uintptr_t>(0);  // INVALID_SOCKET sentinel
     uint16_t port_ = 0;
     SpeedCallback on_speed_;
+    CarCallback on_car_;
 };
 
 }  // namespace bridge

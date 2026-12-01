@@ -186,6 +186,15 @@ void BridgeStateStore::set_airplay_source(bool available, bool running,
     rev_.fetch_add(1, std::memory_order_release);
 }
 
+void BridgeStateStore::set_external_source(
+    std::string_view source_id, const BridgeState::ExternalAppState& state) {
+    {
+        std::lock_guard lock(mtx_);
+        (source_id == "ytmusic" ? state_.ytmusic : state_.tidal) = state;
+    }
+    rev_.fetch_add(1, std::memory_order_release);
+}
+
 void BridgeStateStore::set_local_source(bool available, bool ready, bool playing,
                                         const std::string& music_dir,
                                         const std::string& default_music_dir,
@@ -565,6 +574,30 @@ std::string BridgeStateStore::snapshot_json() const {
     out += "\"volumePercent\":"; append_u32(out, s.airplay_volume_percent); out += ",";
     out += "\"error\":"; append_json_string(out, s.airplay_error);
     out += "},";
+
+    // external apps
+    auto append_external = [&out](const char* key,
+                                  const BridgeState::ExternalAppState& app) {
+        out += "\""; out += key; out += "\":{";
+        out += "\"targetExe\":"; append_json_string(out, app.target_exe); out += ",";
+        out += "\"mediaSessionId\":"; append_json_string(out, app.media_session_id); out += ",";
+        out += "\"volume\":"; append_u32(out, app.volume_percent); out += ",";
+        out += "\"appRunning\":"; append_bool(out, app.app_running); out += ",";
+        out += "\"capturing\":"; append_bool(out, app.capturing); out += ",";
+        out += "\"sessionFound\":"; append_bool(out, app.session_found); out += ",";
+        out += "\"playing\":"; append_bool(out, app.playing); out += ",";
+        out += "\"matchedSession\":"; append_json_string(out, app.matched_session); out += ",";
+        out += "\"sessions\":[";
+        for (size_t i = 0; i < app.sessions.size(); ++i) {
+            if (i) out += ",";
+            append_json_string(out, app.sessions[i]);
+        }
+        out += "],";
+        out += "\"error\":"; append_json_string(out, app.error);
+        out += "},";
+    };
+    append_external("tidal", s.tidal);
+    append_external("ytmusic", s.ytmusic);
 
     // source manager
     out += "\"activeSource\":";

@@ -1,4 +1,5 @@
 #include "server.h"
+#include "rattle_controller.h"
 #include "bridge_state.h"
 #include "local_file_source.h"
 #include "log_file.h"
@@ -420,8 +421,50 @@ void run_server(const ServerConfig& cfg,
                 SourceManager& sources,
                 const std::function<void(const PlaybackOptions&)>& on_options_changed,
                 const std::function<bool(const std::string&)>& on_spotify_oauth,
-                std::atomic<bool>& running) {
+                std::atomic<bool>& running,
+                rattle::Controller* rattle) {
     httplib::Server svr;
+
+    // ---- Car Audio: bass rattle ----------------------------------------------
+    if (rattle) {
+        // Requiring a JSON content type keeps other websites from changing
+        // settings through the browser without a CORS preflight.
+        auto is_json = [](const httplib::Request& req) {
+            return req.get_header_value("Content-Type")
+                       .rfind("application/json", 0) == 0;
+        };
+        svr.Get("/api/rattle", [rattle](const httplib::Request&,
+                                        httplib::Response& res) {
+            res.set_header("Cache-Control", "no-store");
+            res.set_content(rattle->status_json(), "application/json");
+        });
+        svr.Post("/api/rattle", [rattle, is_json](const httplib::Request& req,
+                                                  httplib::Response& res) {
+            std::string error;
+            if (!is_json(req)) {
+                res.status = 415;
+                res.set_content("{\"error\":\"application/json required\"}",
+                                "application/json");
+            } else if (!rattle->apply_json(req.body, error)) {
+                res.status = 400;
+                res.set_content("{\"error\":\"" + error + "\"}",
+                                "application/json");
+            } else {
+                res.set_content(rattle->status_json(), "application/json");
+            }
+        });
+        svr.Post("/api/rattle/test", [rattle, is_json](
+                     const httplib::Request& req, httplib::Response& res) {
+            if (!is_json(req)) {
+                res.status = 415;
+                res.set_content("{\"error\":\"application/json required\"}",
+                                "application/json");
+                return;
+            }
+            rattle->start_test();
+            res.set_content("{\"ok\":true}", "application/json");
+        });
+    }
 
     svr.Get("/api/state", [&](const httplib::Request&, httplib::Response& res) {
         res.set_content(store.snapshot_json(), "application/json");
@@ -709,6 +752,11 @@ void run_server(const ServerConfig& cfg,
             next.metadata_truncation_length =
                 current.metadata_truncation_length;
         }
+
+        // Capture targets change only through /api/source/<id>/config, which
+        // restricts who may change them.
+        next.tidal = current.tidal;
+        next.ytmusic = current.ytmusic;
 
         std::string error;
         if (!options.update(next, &error)) {
@@ -1362,6 +1410,88 @@ void run_server(const ServerConfig& cfg,
         bool ok = sources.seek(position_ms);
         sources.publish_source_states();
         res.set_content(json_ok(ok, ok ? "" : "could not seek"), "application/json");
+    });
+
+    // ---- captured apps (Tidal, YouTube Music) --------------------------------
+    svr.Post(R"(/api/source/(tidal|ytmusic)/(pause|resume|next|previous))",
+             [&](const httplib::Request& req, httplib::Response& res) {
+        const std::string id = req.matches[1];
+        const std::string action = req.matches[2];
+        if (!active_source_is(sources, id)) {
+            res.status = 409;
+            res.set_content("{\"error\":\"source inactive\"}", "application/json");
+            return;
+        }
+        bool ok = true;
+        if (action == "pause") {
+            sources.pause_at_audio_boundary();
+        } else if (action == "resume") {
+            sources.resume_rewound(0);
+        } else if (action == "next") {
+            ok = sources.next_track();
+        } else {
+            ok = sources.previous_track();
+        }
+        sources.publish_source_states();
+        res.set_content(json_ok(ok, ok ? "" : "no controllable media session"),
+                        "application/json");
+    });
+
+    svr.Post(R"(/api/source/(tidal|ytmusic)/config)",
+             [&](const httplib::Request& req, httplib::Response& res) {
+        auto fail = [&res](int status, std::string_view error) {
+            res.status = status;
+            res.set_content(json_ok(false, error), "application/json");
+        };
+        // Requiring a JSON content type makes cross-site browser requests
+        // need a preflight, which this server does not grant.
+        if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
+            fail(415, "application/json required");
+            return;
+        }
+        const std::string id = req.matches[1];
+        PlaybackOptions next = options.snapshot();
+        ExternalAppOptions& app = id == "tidal" ? next.tidal : next.ytmusic;
+        const ExternalAppOptions before = app;
+        if (has_json_key(req.body, "targetExe") &&
+            !extract_json_string(req.body, "targetExe", app.target_exe)) {
+            fail(400, "invalid targetExe");
+            return;
+        }
+        if (has_json_key(req.body, "mediaSessionId") &&
+            !extract_json_string(req.body, "mediaSessionId", app.media_session_id)) {
+            fail(400, "invalid mediaSessionId");
+            return;
+        }
+        if (has_json_key(req.body, "volume") &&
+            !extract_json_u32(req.body, "volume", app.volume_percent)) {
+            fail(400, "invalid volume");
+            return;
+        }
+        if (!is_valid_external_app_options(app)) {
+            fail(400, "targetExe must be an .exe name (not the game); volume 0-300");
+            return;
+        }
+        // The API is unauthenticated, so only this PC may choose which app's
+        // audio and media titles are captured.
+        const bool retargeted =
+            app.target_exe != before.target_exe ||
+            app.media_session_id != before.media_session_id;
+        const bool local_request =
+            req.remote_addr == "127.0.0.1" || req.remote_addr == "::1";
+        if (retargeted && !local_request) {
+            fail(403, "change the target app from the game PC (http://127.0.0.1)");
+            return;
+        }
+        std::string error;
+        if (!options.update(next, &error)) {
+            log::warn("[server] external app config failed: " + error);
+            fail(500, "could not persist options");
+            return;
+        }
+        if (on_options_changed) on_options_changed(next);
+        sources.publish_source_states();
+        res.set_content(json_ok(), "application/json");
     });
 
     svr.Get("/api/events", [&](const httplib::Request&, httplib::Response& res) {

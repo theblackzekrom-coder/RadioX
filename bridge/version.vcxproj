@@ -49,7 +49,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>false</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(ProjectDir)vendor\lib;$(LibrespotcLibDir);$(AirplaycLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>winhttp.lib;crypt32.lib;bcrypt.lib;psapi.lib;ole32.lib;mfplat.lib;mfreadwrite.lib;mfuuid.lib;mmdevapi.lib;librespotc.lib;airplayc.lib;ws2_32.lib;dnsapi.lib;iphlpapi.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>winhttp.lib;crypt32.lib;bcrypt.lib;psapi.lib;ole32.lib;mfplat.lib;mfreadwrite.lib;mfuuid.lib;mmdevapi.lib;librespotc.lib;airplayc.lib;ws2_32.lib;dnsapi.lib;iphlpapi.lib;winmm.lib;runtimeobject.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -68,12 +68,15 @@
     <ClCompile Include="src\log_file.cpp" />
     <ClCompile Include="src\options.cpp" />
     <ClCompile Include="src\radio_source.cpp" />
+    <ClCompile Include="src\rattle_controller.cpp" />
+    <ClCompile Include="src\rattle_engine.cpp" />
     <ClCompile Include="src\server.cpp" />
     <ClCompile Include="src\sigscan.cpp" />
     <ClCompile Include="src\source_manager.cpp" />
     <ClCompile Include="src\spotify_oauth.cpp" />
     <ClCompile Include="src\spotify_source.cpp" />
     <ClCompile Include="src\stderr_pump.cpp" />
+    <ClCompile Include="src\tidal_source.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\audio_source.h" />
@@ -91,12 +94,16 @@
     <ClInclude Include="src\log_file.h" />
     <ClInclude Include="src\options.h" />
     <ClInclude Include="src\radio_source.h" />
+    <ClInclude Include="src\rattle_controller.h" />
+    <ClInclude Include="src\rattle_engine.h" />
+    <ClInclude Include="src\rattle_shared.h" />
     <ClInclude Include="src\server.h" />
     <ClInclude Include="src\sigscan.h" />
     <ClInclude Include="src\source_manager.h" />
     <ClInclude Include="src\spotify_oauth.h" />
     <ClInclude Include="src\spotify_source.h" />
     <ClInclude Include="src\stderr_pump.h" />
+    <ClInclude Include="src\tidal_source.h" />
     <ClInclude Include="src\vanilla_source.h" />
     <ClInclude Include="vendor\httplib.h" />
     <ClInclude Include="vendor\miniaudio.h" />
