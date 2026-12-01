@@ -1,4 +1,5 @@
 #include "librespot.h"
+#include "guard.h"
 #include "bridge_state.h"
 #include "fmod_inject.h"
 #include "log_file.h"
@@ -376,7 +377,7 @@ void LibrespotPlayer::start(bool advertise_for_selection) {
     // credentials.dat persists in cache_dir for subsequent silent logins.
 
     // Shipping audio pipeline: librespotc PCM into the native R10 FMOD DSP.
-    lc.on_audio = [this](const int16_t* samples, size_t frame_count,
+    lc.on_audio = guarded(guards::spotify, [this](const int16_t* samples, size_t frame_count,
                          const librespotc::AudioFormat& fmt) -> bool {
 #if defined(SPOTIFY_RADIO_DIAG)
         diag_track_audio_callbacks_.fetch_add(1, std::memory_order_acq_rel);
@@ -433,9 +434,9 @@ void LibrespotPlayer::start(bool advertise_for_selection) {
         }
 #endif
         return accepted;
-    };
+    });
 
-    lc.on_track_change = [this](const librespotc::TrackInfo& t) {
+    lc.on_track_change = guarded(guards::spotify, [this](const librespotc::TrackInfo& t) {
 #if defined(SPOTIFY_RADIO_DIAG)
         std::string previous = diag_playback_summary();
 #endif
@@ -466,9 +467,9 @@ void LibrespotPlayer::start(bool advertise_for_selection) {
         if (state_store_) {
             state_store_->set_track(uri, t.title, t.artist, t.album, t.duration_ms);
         }
-    };
+    });
 
-    lc.on_track_artwork = [this](const librespotc::TrackArtwork& artwork) {
+    lc.on_track_artwork = guarded(guards::spotify, [this](const librespotc::TrackArtwork& artwork) {
         std::string uri = "spotify:track:" + artwork.track_id;
         {
             std::lock_guard lock(last_track_mtx_);
@@ -489,9 +490,9 @@ void LibrespotPlayer::start(bool advertise_for_selection) {
                       " track=" + artwork.track_id);
         }
 #endif
-    };
+    });
 
-    lc.on_event = [this](const librespotc::Event& e) {
+    lc.on_event = guarded(guards::spotify, [this](const librespotc::Event& e) {
         using ET = librespotc::EventType;
         using ES = librespotc::EventSource;
         bool from_cloud = (e.source == ES::Cloud);
@@ -658,7 +659,7 @@ void LibrespotPlayer::start(bool advertise_for_selection) {
             log::info("[librespot] Spotify Connect transfer respected");
             break;
         }
-    };
+    });
 
     session_ = librespotc::Session::create(lc);
     if (!session_) {
@@ -667,7 +668,9 @@ void LibrespotPlayer::start(bool advertise_for_selection) {
         return;
     }
 
-    connect_thread_ = std::thread(&LibrespotPlayer::connect_thread_fn, this);
+    connect_thread_ = std::thread([this] {
+        guards::spotify.run([this] { connect_thread_fn(); });
+    });
 #if defined(SPOTIFY_RADIO_DIAG)
     diag_pos_thread_ = std::thread(&LibrespotPlayer::diag_position_loop, this);
 #endif

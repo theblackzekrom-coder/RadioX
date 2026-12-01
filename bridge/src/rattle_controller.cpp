@@ -1,5 +1,6 @@
 #include "rattle_controller.h"
 
+#include "guard.h"
 #include "json_lite.h"
 #include "log_file.h"
 #include "rattle_shared.h"
@@ -168,6 +169,10 @@ Controller::~Controller() {
 }
 
 void Controller::process(float* buffer, size_t frames, int channels) {
+    if (suppressed_) {
+        idle();
+        return;
+    }
     engine_.process(buffer, frames, channels);
     last_audio_ms_.store(::GetTickCount64(), std::memory_order_relaxed);
     publish();
@@ -183,7 +188,7 @@ void Controller::publish() {
     ::InterlockedIncrement(reinterpret_cast<volatile LONG*>(&shared_->sequence));
     shared_->exterior = engine_.exterior() ? 1u : 0u;
     for (int i = 0; i < kEmitterCount; ++i) {
-        shared_->activity[i] = engine_.activity(i);
+        shared_->activity[i] = screen_shake() ? engine_.activity(i) : 0.0f;
         shared_->frequency[i] = engine_.frequency(i);
     }
     shared_->tick_ms = ::GetTickCount64();
@@ -338,6 +343,8 @@ void Controller::load() {
         return;
     }
     bool_in(root, "enabled", enabled_);
+    bool shake = false;
+    if (bool_in(root, "shake", shake)) shake_ = shake;
     float value = 0;
     if (number_in(root, "deadening", 0, 100, value)) deadening_ = static_cast<int>(value);
     if (const Json* camera = root.get("cameraMode")) {
@@ -380,6 +387,7 @@ const char* mode_name(int mode) {
 bool Controller::save_locked() const {
     std::ostringstream out;
     out << "{\n  \"enabled\": " << (enabled_ ? "true" : "false")
+        << ",\n  \"shake\": " << (shake_ ? "true" : "false")
         << ",\n  \"deadening\": " << deadening_
         << ",\n  \"cameraMode\": \"" << mode_name(static_cast<int>(camera_mode_))
         << "\",\n  \"emitters\": [";
@@ -419,6 +427,8 @@ bool Controller::apply_json(const std::string& body, std::string& error) {
     }
     std::lock_guard lock(mutex_);
     bool_in(root, "enabled", enabled_);
+    bool shake = false;
+    if (bool_in(root, "shake", shake)) shake_ = shake;
     float value = 0;
     if (number_in(root, "deadening", 0, 100, value)) {
         deadening_ = static_cast<int>(std::lround(value));
@@ -477,6 +487,8 @@ std::string Controller::status_json() const {
     const CameraView& view = camera_.current();
     std::ostringstream out;
     out << "{\"enabled\":" << (enabled_ ? "true" : "false")
+        << ",\"shake\":" << (shake_ ? "true" : "false")
+        << ",\"suppressed\":" << (suppressed_ ? "true" : "false")
         << ",\"deadening\":" << deadening_
         << ",\"cameraMode\":\"" << mode_name(static_cast<int>(camera_mode_))
         << "\",\"camera\":\"" << (engine_.exterior() ? "exterior" : "interior")
@@ -490,7 +502,8 @@ std::string Controller::status_json() const {
         << "\"},\"audioRunning\":" << (audio ? "true" : "false")
         << ",\"testing\":" << (audio && engine_.test_active() ? "true" : "false")
         << ",\"dataOut\":{\"listening\":" << (listening_ ? "true" : "false")
-        << ",\"failed\":" << (listen_failed_ ? "true" : "false")
+        << ",\"failed\":"
+        << (listen_failed_ || guards::dataOut.failed() ? "true" : "false")
         << ",\"port\":" << port_
         << ",\"packetsPerSecond\":" << telemetry_.per_second(now)
         << ",\"lastAgeMs\":"

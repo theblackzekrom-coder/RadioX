@@ -1,16 +1,35 @@
 @echo off
-rem Builds bridge\bin\probe\rattle_test.exe (no game required).
+rem Builds bridge\bin\probe\rattle_test.exe and safety_test.exe (no game
+rem required).
 rem Run from a "x64 Native Tools Command Prompt for VS 2022".
 setlocal
 set BRIDGE=%~dp0..
 set OUT=%BRIDGE%\bin\probe\rattle
 if not exist "%OUT%" mkdir "%OUT%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%BRIDGE%\..\scripts\gen-version.ps1" -Out "%OUT%\gen\version_generated.h" || exit /b 1
 cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS ^
-  /Fo"%OUT%\\" /Fe"%OUT%\\..\rattle_test.exe" ^
+  /I"%OUT%\gen" /Fo"%OUT%\\" /Fe"%OUT%\\..\rattle_test.exe" ^
   "%BRIDGE%\tools\rattle_test.cpp" "%BRIDGE%\src\rattle_engine.cpp" ^
   "%BRIDGE%\src\rattle_controller.cpp" "%BRIDGE%\src\log_file.cpp" ^
   "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\camera_tracker.cpp" ^
   "%BRIDGE%\src\options.cpp" "%BRIDGE%\src\transport.cpp" ^
-  /link user32.lib
+  "%BRIDGE%\src\guard.cpp" "%BRIDGE%\src\safety.cpp" ^
+  "%BRIDGE%\src\debug_bundle.cpp" "%BRIDGE%\src\lan_access.cpp" ^
+  /link user32.lib bcrypt.lib iphlpapi.lib ws2_32.lib
+if errorlevel 1 exit /b 1
+rem Safety, input, access and diagnostics checks.
+set SAFE=%BRIDGE%\bin\probe\safety
+if not exist "%SAFE%" mkdir "%SAFE%"
+cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
+  /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS ^
+  /I"%OUT%\gen" /Fo"%SAFE%\\" /Fe"%SAFE%\\..\safety_test.exe" ^
+  "%BRIDGE%\tools\safety_test.cpp" "%BRIDGE%\src\guard.cpp" ^
+  "%BRIDGE%\src\safety.cpp" "%BRIDGE%\src\debug_bundle.cpp" ^
+  "%BRIDGE%\src\lan_access.cpp" "%BRIDGE%\src\input_pump.cpp" ^
+  "%BRIDGE%\src\forza_dataout.cpp" "%BRIDGE%\src\log_file.cpp" ^
+  "%BRIDGE%\src\options.cpp" "%BRIDGE%\src\camera_tracker.cpp" ^
+  "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\rattle_controller.cpp" ^
+  "%BRIDGE%\src\rattle_engine.cpp" "%BRIDGE%\src\transport.cpp" ^
+  /link user32.lib ws2_32.lib bcrypt.lib iphlpapi.lib advapi32.lib
 exit /b %errorlevel%

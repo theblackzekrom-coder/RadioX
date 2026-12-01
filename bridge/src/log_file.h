@@ -1,10 +1,9 @@
 // File logger for version.dll context (no console available).
 //
-// Dev builds write <game-dir>/spotify-radio.log. Public builds keep only
-// in-memory rings for the status dashboard. Thread-safe, flush-on-write.
-// Also keeps an in-memory ring of the last N formatted lines + the last M
-// WARN/ERROR lines so the status web UI can render them via SSE without
-// reading the file.
+// Writes spotify-radio/logs/spotify-radio.log, flushed on every line. Each
+// session starts a new file, and so does reaching the size cap; older files are
+// numbered .1, .2, .3 and the oldest is deleted. Thread-safe. Also keeps the
+// last lines and warnings in memory for the dashboard.
 
 #pragma once
 
@@ -15,7 +14,12 @@
 
 namespace bridge::log {
 
-void init(const std::filesystem::path& path, std::string_view package_version = {});
+inline constexpr size_t kDefaultMaxBytes = 2 * 1024 * 1024;  // per file
+inline constexpr int kDefaultFiles = 4;                       // current + old
+
+// header is appended to the first line of every file (version and so on).
+void init(const std::filesystem::path& path, std::string_view header = {},
+          size_t max_bytes = kDefaultMaxBytes, int files = kDefaultFiles);
 void shutdown();
 void write(std::string_view level, std::string_view msg);
 

@@ -10,15 +10,20 @@
     DPadUp: 'D-pad Up', DPadDown: 'D-pad Down', DPadLeft: 'D-pad Left',
     DPadRight: 'D-pad Right',
   };
-  // What FH5 does with these by default. The game still receives them.
+  // What FH5 does with these by default, from published control guides. The
+  // game still receives every press.
   const gameUses = {
-    DPadUp: 'opens Photo Mode', DPadDown: 'activates ANNA', DPadLeft: 'opens Forza Link',
-    DPadRight: 'changes the radio station', RS: 'sounds the horn', LB: 'is the clutch',
-    RB: 'changes the camera', A: 'is the handbrake', B: 'shifts up', X: 'shifts down',
+    DPadUp: 'opens Photo Mode', DPadDown: 'activates ANNA',
+    DPadLeft: 'opens Forza Link (quick chat)', DPadRight: 'changes the radio station',
+    RS: 'sounds the horn', LB: 'is the clutch', RB: 'changes the camera',
+    A: 'is the handbrake', B: 'shifts up', X: 'shifts down or activates',
     Y: 'rewinds', View: 'opens the map', Menu: 'pauses',
   };
   const chordFields = [
     ['padModifier', 'Hold'], ['padNext', 'Next: tap'], ['padPrevious', 'Previous: tap'],
+  ];
+  const modes = [
+    ['single', 'One button'], ['chord', 'Two buttons'], ['off', 'Off'],
   ];
 
   let transport = $state(null);  // null until the mod answers
@@ -30,11 +35,14 @@
   let timer;
   let stopped = false;
 
-  let warnings = $derived(controls
-    ? chordFields.map(([key]) => controls[key])
-        .filter((name) => gameUses[name])
-        .map((name) => `FH5 also ${gameUses[name]} on ${labels[name] ?? name}.`)
-    : []);
+  // The buttons the selected mode uses.
+  let used = $derived(!controls || controls.padMode === 'off' ? []
+    : controls.padMode === 'single' ? [controls.padButton]
+    : controls.padModifier === 'None' ? []
+    : chordFields.map(([key]) => controls[key]));
+  let warnings = $derived(used
+    .filter((name) => gameUses[name])
+    .map((name) => `FH5 also ${gameUses[name]} on ${labels[name] ?? name} by default.`));
 
   async function request(url, payload) {
     const response = await fetch(url, payload === undefined
@@ -114,18 +122,44 @@
       <section class="panel" aria-label="Skip controls" bind:this={panel}>
         {#if message}<p class="message" role="status">{message}</p>{/if}
         <h3>Controller</h3>
-        {#each chordFields as [key, label]}
-          <label class="row"><span>{label}</span>
-            <select data-key={key} value={controls[key]}
-                    onchange={(e) => save({ [key]: e.currentTarget.value })}>
+        <label class="row"><span>Skip with</span>
+          <select data-key="padMode" value={controls.padMode}
+                  onchange={(e) => save({ padMode: e.currentTarget.value })}>
+            {#each modes as [value, label]}<option {value}>{label}</option>{/each}
+          </select>
+        </label>
+        {#if controls.padMode === 'single'}
+          <label class="row"><span>Button</span>
+            <select data-key="padButton" value={controls.padButton}
+                    onchange={(e) => save({ padButton: e.currentTarget.value })}>
               {#each buttonNames as name}
                 <option value={name}>{labels[name] ?? name}</option>
               {/each}
             </select>
           </label>
-        {/each}
-        <small>Hold the first button, then tap. Choose None for "Hold" to turn the chord off.</small>
+          <small>Tap for next. Hold for half a second, then let go, for previous.</small>
+          {#if controls.padButton === 'DPadLeft'}
+            <small class="advice">Unbind Forza Link in FH5's controller settings, so the button
+              only skips. We have not verified the exact menu path in the game.</small>
+          {/if}
+        {:else if controls.padMode === 'chord'}
+          {#each chordFields as [key, label]}
+            <label class="row"><span>{label}</span>
+              <select data-key={key} value={controls[key]}
+                      onchange={(e) => save({ [key]: e.currentTarget.value })}>
+                {#each buttonNames as name}
+                  <option value={name}>{labels[name] ?? name}</option>
+                {/each}
+              </select>
+            </label>
+          {/each}
+          <small>Hold the first button, then tap. The first is on the right-hand side so it can
+            be held while steering.</small>
+        {/if}
         {#each warnings as warning}<small class="warning">{warning}</small>{/each}
+        <small class="tip">Conflict-free option: in Steam Input, map one back paddle to
+          {controls.keyNext} and another to {controls.keyPrevious}, then set "Skip with" to
+          Off.</small>
 
         <h3>Keyboard</h3>
         <label class="row"><span>Next</span>
@@ -137,6 +171,12 @@
                  onchange={(e) => save({ keyPrevious: e.currentTarget.value.trim() })} />
         </label>
         <small>For example Ctrl+N, F7 or None. These work while the game window has focus.</small>
+        <label class="row"><span>Safe mode</span>
+          <input type="text" data-key="panicKey" value={controls.panicKey} spellcheck="false"
+                 onchange={(e) => save({ panicKey: e.currentTarget.value.trim() })} />
+        </label>
+        <small>Safe mode switches off rattle, screen shake and input reading at once. Needs
+          Ctrl, Alt or an F key.</small>
         <label class="row"><span>Media keys</span>
           <input type="checkbox" data-key="mediaKeys" checked={controls.mediaKeys}
                  onchange={(e) => save({ mediaKeys: e.currentTarget.checked })} />
@@ -201,6 +241,7 @@
     top: calc(100% + 8px);
     width: min(360px, calc(100vw - 32px));
     max-height: calc(100dvh - 190px);
+    min-height: 240px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -220,5 +261,7 @@
   h3 { font-size: 13px; margin-top: 4px; }
   small, output { color: var(--text-secondary); font-size: 11px; }
   .warning { color: #f5a623; }
+  .advice, .tip { color: var(--text-primary); }
+  .tip { border-left: 2px solid var(--accent); padding-left: 8px; }
   .message { color: var(--danger); font-size: 12px; }
 </style>

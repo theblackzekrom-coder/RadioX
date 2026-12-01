@@ -1,5 +1,6 @@
 #include "transport.h"
 
+#include "guard.h"
 #include "log_file.h"
 
 #include <Windows.h>
@@ -42,7 +43,9 @@ TransportResult Transport::request(TransportAction action, bool media_key) {
         std::lock_guard lock(queue_mutex_);
         if (!accept(action)) return {true, "ignored"};
     }
-    return execute(action, media_key);
+    TransportResult result;
+    guards::skip.run([&] { result = execute(action, media_key); });
+    return result;
 }
 
 bool Transport::post(TransportAction action, bool media_key) {
@@ -66,7 +69,7 @@ void Transport::worker() {
             command = queue_.front();
             queue_.pop_front();
         }
-        execute(command.first, command.second);
+        guards::skip.run([&] { execute(command.first, command.second); });
     }
 }
 

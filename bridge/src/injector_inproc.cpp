@@ -6,6 +6,7 @@
 // VirtualAlloc (not VirtualAllocEx) for SSO-to-heap promotion.
 
 #include "injector_inproc.h"
+#include "guard.h"
 #include "game_profile.h"
 #include "log_file.h"
 
@@ -3026,7 +3027,7 @@ void InProcessInjector::start_discovery() {
     if (discovery_thread_.joinable()) discovery_thread_.join();
 
     discovery_running_ = true;
-    discovery_thread_ = std::thread([this]() {
+    discovery_thread_ = std::thread([this]() { guards::metadata.run([this]() {
         // Wait for game to initialise radio system.
         log::info("[inject] Discovery thread started, waiting 5s for radio init...");
         std::this_thread::sleep_for(std::chrono::seconds(5));
@@ -3046,7 +3047,7 @@ void InProcessInjector::start_discovery() {
         }
         discovery_running_ = false;
         log::error("[inject] Discovery gave up after 5 minutes.");
-    });
+    }); });
 }
 
 void InProcessInjector::configure_runtime_radio_logo(
@@ -3110,7 +3111,9 @@ void InProcessInjector::start_runtime_radio_logo_override() {
         if (radio_logo_probe_running_.exchange(true)) return;
         if (radio_logo_probe_thread_.joinable()) radio_logo_probe_thread_.join();
         radio_logo_probe_thread_ =
-            std::thread([this]() { fh5_radio_logo_probe_loop(); });
+            std::thread([this]() {
+                guards::metadata.run([this]() { fh5_radio_logo_probe_loop(); });
+            });
         return;
     }
     // In-place BC7 upload into the engine-owned stock
@@ -3123,7 +3126,8 @@ void InProcessInjector::start_runtime_radio_logo_override() {
     if (radio_logo_probe_thread_.joinable()) radio_logo_probe_thread_.join();
     radio_logo_probe_thread_ =
         std::thread([this]() {
-            radio_logo_cache_probe_loop(false, false, true, false);
+            guards::metadata.run(
+                [this]() { radio_logo_cache_probe_loop(false, false, true, false); });
         });
 }
 
@@ -6087,7 +6091,9 @@ void InProcessInjector::start_speed_sampler() {
     if (speed_sampler_running_.load() || speed_sampler_thread_.joinable()) return;
 
     speed_sampler_running_ = true;
-    speed_sampler_thread_ = std::thread(&InProcessInjector::speed_sampler_loop, this);
+    speed_sampler_thread_ = std::thread([this] {
+        guards::metadata.run([this] { speed_sampler_loop(); });
+    });
 }
 
 void InProcessInjector::speed_sampler_loop() {

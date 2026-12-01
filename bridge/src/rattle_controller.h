@@ -37,7 +37,10 @@ public:
     // Audio thread.
     void process(float* buffer, size_t frames, int channels);
     void idle();
-    bool test_active() const { return engine_.test_active(); }
+    bool test_active() const { return !suppressed_ && engine_.test_active(); }
+
+    // Safe mode: no rattle audio and no screen shake, settings untouched.
+    void set_suppressed(bool on) { suppressed_ = on; }
 
     // Loads the CarOrdinal table. Call it only for the game the table is for.
     void load_car_table(const std::filesystem::path& path);
@@ -54,7 +57,9 @@ public:
     void camera_resync();  // back to the default view
 
     // HTTP thread.
-    bool enabled() const { return engine_.enabled(); }
+    bool enabled() const { return !suppressed_ && engine_.enabled(); }
+    // Whether activity is shared with the ReShade screen shake add-on.
+    bool screen_shake() const { return shake_ && !suppressed_; }
     std::string status_json() const;
     // Applies the keys present in a partial JSON update.
     bool apply_json(const std::string& body, std::string& error);
@@ -82,8 +87,10 @@ private:
     Engine engine_;
 
     mutable std::mutex mutex_;
-    bool enabled_ = false;
-    int deadening_ = 25;       // percent
+    bool enabled_ = true;
+    int deadening_ = 45;       // percent; the default is a moderate rattle
+    std::atomic<bool> shake_{false};  // opt-in
+    std::atomic<bool> suppressed_{false};
     enum class CameraMode { Auto, Interior, Exterior };
     CameraMode camera_mode_ = CameraMode::Auto;
     CameraCycle camera_;

@@ -2,6 +2,7 @@
 
 #include "fmod_inject.h"
 #include "rattle_controller.h"
+#include "guard.h"
 #include "chime.h"
 #include "injector_inproc.h"
 #include "game_profile.h"
@@ -463,7 +464,9 @@ void FmodInject::set_night_runners_controls(
 void FmodInject::start() {
     if (running_.exchange(true)) return;
     g_fmod_inject = this;
-    init_thread_ = std::thread(&FmodInject::init_thread_fn, this);
+    init_thread_ = std::thread([this] {
+        guards::radio.run([this] { init_thread_fn(); });
+    });
     log::info("[fmod-inject] start()");
     if (native_dsp_probe_enabled_) {
         log::info(std::string("[native-dsp] native PCM bridge enabled mode=")
@@ -753,7 +756,13 @@ void FmodInject::init_thread_fn() {
             migrated_to_radio_bus_.store(true, std::memory_order_release);
             if (playing_.load(std::memory_order_acquire) &&
                 !gain_thread_.joinable()) {
-                gain_thread_ = std::thread(&FmodInject::native_dsp_gain_thread_fn, this);
+                gain_thread_ = std::thread([this] {
+                    // Without the control loop the radio could keep playing in
+                    // menus, so it goes silent instead.
+                    if (!guards::radio.run([this] { native_dsp_gain_thread_fn(); })) {
+                        output_gain_.store(0.0f, std::memory_order_release);
+                    }
+                });
             }
         }
         std::this_thread::sleep_for(std::chrono::seconds(2));
@@ -1526,6 +1535,8 @@ FMOD_RESULT FmodInject::native_dsp_read_cb(FMOD_DSP_STATE*,
         channels = 2;
     }
     size_t samples = static_cast<size_t>(length) * static_cast<size_t>(channels);
+    // Any fault in the mod's mixing leaves silence behind, never a crash.
+    const bool mixed = guards::audio.run([&] {
     if (outbuffer) {
         if (mode == NativeDspProbeMode::Silence) {
             std::memset(outbuffer, 0, samples * sizeof(float));
@@ -1718,15 +1729,19 @@ FMOD_RESULT FmodInject::native_dsp_read_cb(FMOD_DSP_STATE*,
             // Last stage, so it hears the final (post-EQ, post-filter) signal.
             // A running test sweep plays even while the radio is silent.
             if (auto* rattle = self->rattle_.load(std::memory_order_acquire)) {
-                if (gain > 0.0f || rattle->test_active()) {
-                    rattle->process(outbuffer, length, channels);
-                } else {
-                    rattle->idle();
-                }
+                guards::rattle.run([&] {
+                    if (gain > 0.0f || rattle->test_active()) {
+                        rattle->process(outbuffer, length, channels);
+                    } else {
+                        rattle->idle();
+                    }
+                });
             }
             // After the rattle, so it never rattles; audible in menus too.
             if (auto* chime = self->chime_.load(std::memory_order_acquire)) {
-                chime->process(outbuffer, length, channels, ::GetTickCount64());
+                guards::chime.run([&] {
+                    chime->process(outbuffer, length, channels, ::GetTickCount64());
+                });
             }
         } else if (inbuffer) {
             std::memcpy(outbuffer, inbuffer, samples * sizeof(float));
@@ -1734,6 +1749,8 @@ FMOD_RESULT FmodInject::native_dsp_read_cb(FMOD_DSP_STATE*,
             std::memset(outbuffer, 0, samples * sizeof(float));
         }
     }
+    });
+    if (!mixed && outbuffer) std::memset(outbuffer, 0, samples * sizeof(float));
     if (self) {
         self->native_dsp_call_count_.fetch_add(1, std::memory_order_relaxed);
         self->native_dsp_last_len_.store(length, std::memory_order_relaxed);

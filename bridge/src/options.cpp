@@ -1,4 +1,5 @@
 #include "options.h"
+#include "lan_access.h"
 
 #include "log_file.h"
 
@@ -378,6 +379,11 @@ void parse_skip(std::string_view json, const rattle::CameraOptions& camera,
             field = text;
         }
     };
+    if (extract_json_string(json, "skipPadMode", text) &&
+        (text == "single" || text == "chord" || text == "off")) {
+        next.pad_mode = text;
+    }
+    button("skipPadButton", next.pad_button);
     button("skipPadModifier", next.pad_modifier);
     button("skipPadNext", next.pad_next);
     button("skipPadPrevious", next.pad_previous);
@@ -389,6 +395,12 @@ void parse_skip(std::string_view json, const rattle::CameraOptions& camera,
     };
     hotkey("skipKeyNext", next.key_next);
     hotkey("skipKeyPrevious", next.key_previous);
+    hotkey("panicKey", next.panic_key);
+    // Files from before the modes existed saved the old left-stick default,
+    // which cannot be held while steering.
+    if (!has_json_key(json, "skipPadMode") && next.pad_modifier == "LS") {
+        next.pad_modifier = rattle::SkipOptions{}.pad_modifier;
+    }
     bool flag = false;
     if (extract_json_bool(json, "skipMediaKeys", flag)) next.media_keys = flag;
     if (extract_json_bool(json, "skipSound", flag)) next.sound = flag;
@@ -398,16 +410,27 @@ void parse_skip(std::string_view json, const rattle::CameraOptions& camera,
     }
     if (!rattle::validate_skip_options(next, camera)) {
         const rattle::SkipOptions defaults;
+        next.pad_mode = defaults.pad_mode;
+        next.pad_button = defaults.pad_button;
+        next.panic_key = defaults.panic_key;
         next.pad_modifier = defaults.pad_modifier;
         next.pad_next = defaults.pad_next;
         next.pad_previous = defaults.pad_previous;
         next.key_next = defaults.key_next;
         next.key_previous = defaults.key_previous;
+        // The camera may be bound to the default button.
+        if (!rattle::validate_skip_options(next, camera)) next.pad_mode = "off";
     }
     out = next;
 }
 
 void append_skip(std::ostringstream& out, const rattle::SkipOptions& skip) {
+    out << ",\"skipPadMode\":";
+    append_json_string(out, skip.pad_mode);
+    out << ",\"skipPadButton\":";
+    append_json_string(out, skip.pad_button);
+    out << ",\"panicKey\":";
+    append_json_string(out, skip.panic_key);
     out << ",\"skipPadModifier\":";
     append_json_string(out, skip.pad_modifier);
     out << ",\"skipPadNext\":";
@@ -430,6 +453,19 @@ void append_external_app(std::ostringstream& out, const std::string& prefix,
     out << ",\"" << prefix << "MediaSessionId\":";
     append_json_string(out, app.media_session_id);
     out << ",\"" << prefix << "Volume\":" << app.volume_percent;
+}
+
+// Anything but an explicit true leaves access off.
+void parse_lan(std::string_view json, LanOptions& out) {
+    bool enabled = false;
+    out.enabled = extract_json_bool(json, "lanAccess", enabled) && enabled;
+    std::string text;
+    if (extract_json_string(json, "lanPin", text) && is_valid_pin(text)) {
+        out.pin = text;
+    }
+    if (extract_json_string(json, "lanToken", text) && is_valid_token(text)) {
+        out.token = text;
+    }
 }
 
 } // namespace
@@ -1049,10 +1085,11 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     parse_external_app(json, "ytmusic", out.ytmusic);
     parse_camera(json, out.camera);
     parse_skip(json, out.camera, out.skip);
+    parse_lan(json, out.lan);
     return true;
 }
 
-std::string options_to_json(const PlaybackOptions& options) {
+std::string options_to_json(const PlaybackOptions& options, bool include_secrets) {
     std::string menu = is_valid_menu_playback(options.menu_playback)
         ? options.menu_playback
         : kDefaultMenuPlayback;
@@ -1212,6 +1249,13 @@ std::string options_to_json(const PlaybackOptions& options) {
     append_external_app(out, "ytmusic", options.ytmusic);
     append_camera(out, options.camera);
     append_skip(out, options.skip);
+    out << ",\"lanAccess\":" << (options.lan.enabled ? "true" : "false");
+    if (include_secrets) {
+        out << ",\"lanPin\":";
+        append_json_string(out, options.lan.pin);
+        out << ",\"lanToken\":";
+        append_json_string(out, options.lan.token);
+    }
     out << "}";
     return out.str();
 }
@@ -1429,7 +1473,7 @@ bool PlaybackOptionsStore::update(const PlaybackOptions& options, std::string* e
 }
 
 bool PlaybackOptionsStore::save_locked(std::string* error) {
-    return atomic_replace_file(path_, options_to_json(options_) + "\n", error);
+    return atomic_replace_file(path_, options_to_json(options_, true) + "\n", error);
 }
 
 } // namespace bridge

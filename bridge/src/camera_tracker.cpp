@@ -165,13 +165,22 @@ bool validate_skip_options(const SkipOptions& skip, const CameraOptions& camera,
         if (error) *error = why;
         return false;
     };
+    if (skip.pad_mode != "single" && skip.pad_mode != "chord" &&
+        skip.pad_mode != "off") {
+        return fail("controller mode must be single, chord or off");
+    }
+    const int button = camera_button_mask(skip.pad_button);
     const int modifier = camera_button_mask(skip.pad_modifier);
     const int next = camera_button_mask(skip.pad_next);
     const int previous = camera_button_mask(skip.pad_previous);
-    if (modifier < 0 || next < 0 || previous < 0) {
+    if (button < 0 || modifier < 0 || next < 0 || previous < 0) {
         return fail("unknown controller button");
     }
-    if (modifier) {
+    if (skip.pad_mode == "single" && button &&
+        button == camera_button_mask(camera.button)) {
+        return fail("that button changes the camera");
+    }
+    if (skip.pad_mode == "chord" && modifier) {
         if (next == modifier || previous == modifier) {
             return fail("the modifier cannot also be next or previous");
         }
@@ -191,7 +200,19 @@ bool validate_skip_options(const SkipOptions& skip, const CameraOptions& camera,
     if (a.key && a.key == b.key && a.ctrl == b.ctrl && a.alt == b.alt) {
         return fail("next and previous need different hotkeys");
     }
+    Hotkey panic;
+    if (!parse_hotkey(skip.panic_key, panic) || !panic.key ||
+        (!panic.ctrl && !panic.alt &&
+         (panic.key < VK_F1 || panic.key > VK_F24))) {
+        return fail("the safe mode hotkey needs Ctrl or Alt, or an F key");
+    }
     for (const Hotkey& hotkey : {a, b}) {
+        if (hotkey.key == panic.key && hotkey.ctrl == panic.ctrl &&
+            hotkey.alt == panic.alt) {
+            return fail("that combination is the safe mode hotkey");
+        }
+    }
+    for (const Hotkey& hotkey : {a, b, panic}) {
         if (hotkey.key && !hotkey.ctrl && !hotkey.alt &&
             (hotkey.key == camera_key_code(camera.key) ||
              hotkey.key == camera_key_code(camera.resync_key))) {
@@ -215,6 +236,7 @@ void sample_keyboard(InputSample& sample, const CameraOptions& camera,
     Hotkey hotkey;
     sample.next_key = parse_hotkey(skip.key_next, hotkey) && held(hotkey.key);
     sample.previous_key = parse_hotkey(skip.key_previous, hotkey) && held(hotkey.key);
+    sample.panic_key = parse_hotkey(skip.panic_key, hotkey) && held(hotkey.key);
     if (skip.media_keys) {
         sample.media_next = held(VK_MEDIA_NEXT_TRACK);
         sample.media_previous = held(VK_MEDIA_PREV_TRACK);
@@ -225,6 +247,7 @@ InputEvents PressDetector::step(const InputSample& sample, const SkipOptions& sk
     InputEvents events;
     if (!sample.focused) {
         primed_ = false;
+        for (int& armed : armed_) armed = 0;
         return events;
     }
     if (primed_) {
@@ -247,7 +270,31 @@ InputEvents PressDetector::step(const InputSample& sample, const SkipOptions& sk
         events.previous =
             pressed(skip.key_previous, sample.previous_key, previous_.previous_key);
 
-        const int modifier = camera_button_mask(skip.pad_modifier);
+        const int single =
+            skip.pad_mode == "single" ? camera_button_mask(skip.pad_button) : 0;
+        for (int pad = 0; pad < 4; ++pad) {
+            if (single <= 0 || !sample.pad_connected[pad] ||
+                (armed_[pad] && armed_[pad] != single)) {
+                armed_[pad] = 0;
+                continue;
+            }
+            const bool down = (sample.pads[pad] & single) != 0;
+            const bool was = (previous_.pads[pad] & single) != 0;
+            if (down && !was && previous_.pad_connected[pad]) {
+                armed_[pad] = single;
+                held_since_[pad] = sample.time_ms;
+            } else if (!down && armed_[pad]) {
+                armed_[pad] = 0;
+                if (sample.time_ms - held_since_[pad] >= kHoldPreviousMs) {
+                    events.previous = true;
+                } else {
+                    events.next = true;
+                }
+            }
+        }
+
+        const int modifier =
+            skip.pad_mode == "chord" ? camera_button_mask(skip.pad_modifier) : 0;
         const int next = camera_button_mask(skip.pad_next);
         const int previous = camera_button_mask(skip.pad_previous);
         for (int pad = 0; modifier > 0 && pad < 4; ++pad) {
@@ -266,6 +313,10 @@ InputEvents PressDetector::step(const InputSample& sample, const SkipOptions& sk
         }
         events.media_next = sample.media_next && !previous_.media_next;
         events.media_previous = sample.media_previous && !previous_.media_previous;
+        if (pressed(skip.panic_key, sample.panic_key, previous_.panic_key)) {
+            events = {};
+            events.panic = true;
+        }
     }
     previous_ = sample;
     primed_ = true;
@@ -302,10 +353,11 @@ InputSample InputReader::read(const CameraOptions& camera, const SkipOptions& sk
     });
 
     const int camera_mask = camera_button_mask(camera.button);
-    const bool chord = camera_button_mask(skip.pad_modifier) > 0;
-    if ((camera_mask > 0 || chord) && get_state_) {
+    const bool pads = skip.pad_mode != "off";
+    sample.time_ms = ::GetTickCount64();
+    if ((camera_mask > 0 || pads) && get_state_) {
         using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
-        const uint64_t now = ::GetTickCount64();
+        const uint64_t now = sample.time_ms;
         for (DWORD pad = 0; pad < 4; ++pad) {
             // Asking an empty slot is slow, so only do it now and then.
             if (now < retry_ms_[pad]) continue;
@@ -314,6 +366,7 @@ InputSample InputReader::read(const CameraOptions& camera, const SkipOptions& sk
                 retry_ms_[pad] = now + 2000;
                 continue;
             }
+            sample.pad_connected[pad] = true;
             sample.pads[pad] = state.Gamepad.wButtons;
             if (camera_mask > 0 && (state.Gamepad.wButtons & camera_mask)) {
                 sample.camera_button = true;

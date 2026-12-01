@@ -40,6 +40,9 @@
     'rattle.testing': "Sweeping…",
     'rattle.noAudio': "The test needs the radio playing: tune the car to Streamer Mode.",
     'rattle.failed': "Could not reach the radio mod",
+    'rattle.shake': "Screen shake",
+    'rattle.shakeNote': "Optional. Needs ReShade with add-on support and the files in optional\\bass-shake.",
+    'rattle.suppressed': "Off while safe mode is on.",
   };
 
   function text(key, values = {}) {
@@ -125,6 +128,10 @@
              onchange={(e) => send({ enabled: e.currentTarget.checked })} />
     </label>
 
+    {#if state.suppressed}
+      <p class="message warning" role="status">{text('rattle.suppressed')}</p>
+    {/if}
+
     <label class="stack">
       <span class="row"><span>{text('rattle.deadening')}</span>
         <output>{dragging.deadening ?? state.deadening}%</output></span>
@@ -196,6 +203,15 @@
       {/if}
     </section>
 
+    <div class="stack">
+      <label class="row switch">
+        <strong>{text('rattle.shake')}</strong>
+        <input type="checkbox" data-key="shake" checked={state.shake}
+               onchange={(e) => send({ shake: e.currentTarget.checked })} />
+      </label>
+      <small>{text('rattle.shakeNote')}</small>
+    </div>
+
     <h3>{text('rattle.emitters')}</h3>
     <ul>
       {#each state.emitters as emitter (emitter.id)}
@@ -244,8 +260,8 @@
   button:disabled { cursor: default; opacity: 0.6; }
   .rattle-toggle {
     position: fixed;
-    right: 16px;
-    bottom: 16px;
+    right: 1rem;
+    bottom: calc(3.9rem + var(--error-offset, 0px));
     z-index: 41;
     display: flex;
     align-items: center;
@@ -258,11 +274,11 @@
   button.active { background: var(--accent); border-color: var(--accent); color: #000; }
   .rattle-panel {
     position: fixed;
-    right: 16px;
-    bottom: 68px;
+    right: 1rem;
+    bottom: calc(6.8rem + var(--error-offset, 0px));
     z-index: 40;
-    width: min(360px, calc(100vw - 32px));
-    max-height: calc(100vh - 92px);
+    width: min(360px, calc(100vw - 2rem));
+    max-height: calc(100dvh - 8rem - var(--error-offset, 0px));
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -296,4 +312,5 @@
   .meter span { display: block; height: 100%; background: var(--accent); transition: width 0.1s linear; }
   .test { padding: 10px; font-weight: 600; flex-shrink: 0; }
   .message { color: var(--danger); font-size: 12px; }
+  .message.warning { color: #f5a623; }
 </style>

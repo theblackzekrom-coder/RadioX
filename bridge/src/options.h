@@ -22,6 +22,14 @@ struct ExternalAppOptions {
 
 constexpr uint32_t kMaxExternalAppVolumePercent = 300;
 
+// Dashboard access from other devices. The PIN and the token that the phone's
+// cookie holds are generated when access is first switched on.
+struct LanOptions {
+    bool enabled = false;
+    std::string pin;    // six digits
+    std::string token;  // 32 hex characters
+};
+
 struct PlaybackOptions {
     std::string active_source = "spotify"; // "spotify", "tidal", "ytmusic", "airplay", "local", "radio", "vanilla"
     std::string locale = "en";
@@ -82,6 +90,7 @@ struct PlaybackOptions {
     rattle::CameraOptions camera;
     // Skip controls (controller chord, hotkeys, media keys, sound).
     rattle::SkipOptions skip;
+    LanOptions lan;
 };
 
 bool is_valid_active_source(std::string_view value);
@@ -101,7 +110,9 @@ bool is_valid_external_app_options(const ExternalAppOptions& value);
 std::string truncate_metadata_text(std::string_view value, bool enabled,
                                    uint32_t max_chars);
 bool parse_options_json(std::string_view json, PlaybackOptions& out);
-std::string options_to_json(const PlaybackOptions& options);
+// Secrets are written only to the settings file, never to the API or the log.
+std::string options_to_json(const PlaybackOptions& options,
+                            bool include_secrets = false);
 
 class PlaybackOptionsStore {
 public:

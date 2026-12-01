@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0-rc1",
+  "name": "spotify-radio – Tidal & Car Audio Edition",
+  "slug": "spotify-radio-tidal-car-audio",
+  "forkRepo": "theblackzekrom-coder/FH6-Spotify-Radio",
+  "upstreamRepo": "matkhl/FH6-Spotify-Radio",
+  "releaseBranch": "feature/bass-rattle"
+}

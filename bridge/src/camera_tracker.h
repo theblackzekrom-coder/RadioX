@@ -60,11 +60,17 @@ private:
     size_t default_position_ = 0;
 };
 
-// Skip bindings, stored in options.json and editable on the dashboard. The
-// controller defaults avoid D-pad Right, which changes FH5's radio station, and
-// the keyboard defaults avoid the arrows, which move FH5's camera.
+// Skip bindings, stored in options.json and editable on the dashboard.
+//
+// "single": tap pad_button for next, hold it for previous, decided on release.
+// "chord": hold pad_modifier and tap pad_next or pad_previous.
+// The default button avoids D-pad Right, which changes FH5's radio station; the
+// chord modifier is a right-hand control, so it can be held while steering; the
+// keyboard defaults avoid the arrows, which move FH5's camera.
 struct SkipOptions {
-    std::string pad_modifier = "LS";  // held; "None" disables the chord
+    std::string pad_mode = "single";  // "single", "chord" or "off"
+    std::string pad_button = "DPadLeft";
+    std::string pad_modifier = "RS";  // held in chord mode; "None" disables it
     std::string pad_next = "DPadDown";
     std::string pad_previous = "DPadLeft";
     std::string key_next = "Ctrl+N";  // or "None"
@@ -72,7 +78,12 @@ struct SkipOptions {
     bool media_keys = true;
     bool sound = true;                // confirmation sound
     uint32_t sound_volume = 40;       // percent
+    // Enters safe mode: rattle, screen shake and input reading off.
+    std::string panic_key = "Ctrl+Shift+F12";
 };
+
+// Holding the single button at least this long means previous.
+inline constexpr uint64_t kHoldPreviousMs = 500;
 
 struct Hotkey {
     int key = 0;  // virtual-key code; 0 = disabled
@@ -103,12 +114,16 @@ struct InputSample {
     bool windows = false;
     bool media_next = false;
     bool media_previous = false;
+    bool panic_key = false;      // the main key of the panic hotkey
+    bool pad_connected[4] = {};
+    uint64_t time_ms = 0;        // when the sample was taken
 };
 
 struct InputEvents {
     bool camera = false;
     bool resync = false;
-    bool next = false;            // chord or hotkey
+    bool panic = false;           // nothing else is reported with it
+    bool next = false;            // controller or hotkey
     bool previous = false;
     bool media_next = false;
     bool media_previous = false;
@@ -123,7 +138,9 @@ void sample_keyboard(InputSample& sample, const CameraOptions& camera,
 // and a control already held when focus returns is not a new press.
 //
 // The controller chord needs the modifier held before the direction goes down,
-// on the same controller, so no single press can trigger it.
+// on the same controller, so no single press can trigger it. The single button
+// counts when it is released; a press interrupted by lost focus, a disconnect
+// or a new binding counts for nothing.
 class PressDetector {
 public:
     InputEvents step(const InputSample& sample, const SkipOptions& skip = {});
@@ -131,6 +148,8 @@ public:
 private:
     InputSample previous_;
     bool primed_ = false;
+    int armed_[4] = {};           // button mask being held on each controller
+    uint64_t held_since_[4] = {};
 };
 
 // Reads the real devices. Returns an unfocused, empty sample (without touching

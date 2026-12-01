@@ -1,4 +1,5 @@
 #include "airplay_source.h"
+#include "guard.h"
 
 #include "bridge_state.h"
 #include "fmod_inject.h"
@@ -176,12 +177,12 @@ bool AirPlayPlayer::start() {
         std::lock_guard lock(mtx_);
         cfg.initial_volume_db = volume_db_;
     }
-    cfg.on_audio = [this](const int16_t* pcm, size_t frames,
+    cfg.on_audio = guarded(guards::airplay, [this](const int16_t* pcm, size_t frames,
                           const airplayc::AudioFormat& fmt) {
         return handle_audio(pcm, frames, fmt.sample_rate, fmt.channels,
                             fmt.bits_per_sample);
-    };
-    cfg.on_event = [this](const airplayc::Event& event) {
+    });
+    cfg.on_event = guarded(guards::airplay, [this](const airplayc::Event& event) {
         using ET = airplayc::EventType;
         switch (event.type) {
         case ET::ReceiverStarted:
@@ -279,8 +280,8 @@ bool AirPlayPlayer::start() {
         default:
             break;
         }
-    };
-    cfg.on_metadata = [this](const airplayc::Metadata& metadata) {
+    });
+    cfg.on_metadata = guarded(guards::airplay, [this](const airplayc::Metadata& metadata) {
         std::lock_guard metadata_lock(mtx_);
         constexpr auto kCoverBeforeMetadataGrace =
             std::chrono::milliseconds(2000);
@@ -310,8 +311,8 @@ bool AirPlayPlayer::start() {
             current_track_.artwork_bytes.clear();
             ++artwork_revision_;
         }
-    };
-    cfg.on_cover_art = [this](const uint8_t* data,
+    });
+    cfg.on_cover_art = guarded(guards::airplay, [this](const uint8_t* data,
                               size_t bytes,
                               const std::string& mime_type) {
         if (!data || bytes == 0 || bytes > 4 * 1024 * 1024) return;
@@ -326,13 +327,13 @@ bool AirPlayPlayer::start() {
         log::info("[airplay] CoverArt bytes=" + std::to_string(bytes) +
                   " mime=" + mime_type);
 #endif
-    };
-    cfg.on_volume = [this](float db) {
+    });
+    cfg.on_volume = guarded(guards::airplay, [this](float db) {
         apply_volume_db(db);
         log::info("[airplay] VolumeChanged detail=" + std::to_string(db)
                   + " percent=" + std::to_string(percent_from_db(db)));
-    };
-    cfg.on_progress = [this](const airplayc::PlaybackProgress& progress) {
+    });
+    cfg.on_progress = guarded(guards::airplay, [this](const airplayc::PlaybackProgress& progress) {
         if (progress.duration_seconds <= 0.0) return;
         std::lock_guard progress_lock(mtx_);
         if (progress.position_seconds >= 0.0 &&
@@ -349,7 +350,7 @@ bool AirPlayPlayer::start() {
                     ? 0
                     : static_cast<uint32_t>(progress.duration_seconds * 1000.0);
         }
-    };
+    });
 
     auto session = airplayc::Session::create(cfg);
     if (!session) {

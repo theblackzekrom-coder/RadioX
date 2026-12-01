@@ -4,6 +4,7 @@
   import { bridgeState, bridgeOnline, init, destroy } from './stores/state.js';
   import CarAudio from './CarAudio.svelte';
   import TransportBar from './TransportBar.svelte';
+  import SafetyPanel from './SafetyPanel.svelte';
 
   let s        = $derived($bridgeState);
   let online   = $derived($bridgeOnline);
@@ -197,7 +198,6 @@
   let copiedErrorTimer = null;
   let creditIntegrityWarning = $state(false);
   let releaseVersion = $state('');
-  let releaseDiag = $state(false);
   let bridgeCreditIntegrityWarning = $derived(ui.credit_verified === false);
 
   const defaultLocaleId = 'en';
@@ -1219,16 +1219,6 @@
   onMount(() => {
     const cleanupState = init();
     loadAvailableLocales();
-
-    fetch('/release.json', { cache: 'no-store' })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (data?.version) {
-          releaseVersion = String(data.version);
-          releaseDiag = data.diag === true;
-        }
-      })
-      .catch(() => {});
 
     const verifyCredit = () => {
       const credit = document.querySelector('.credit-text');
@@ -2329,14 +2319,6 @@
     };
   }
 
-  async function externalAction(action) {
-    try {
-      await postJsonReliable(`/api/source/${activeSource}/${action}`);
-    } catch {
-      externalMessage = t('external.noSession');
-    }
-  }
-
   async function saveExternalSettings(event) {
     event.preventDefault();
     if (!externalForm || externalBusy) return;
@@ -2648,7 +2630,7 @@
   <div class="backdrop-car" aria-hidden="true"></div>
   {#if releaseVersion}
     <div class="version-label" aria-label={t('aria.version', { version: releaseVersion })}>
-      v{releaseVersion}{releaseDiag ? '-diag' : ''}
+      v{releaseVersion}
     </div>
   {/if}
   <button class="source-label" class:visible={showSourceLabel}
@@ -3086,6 +3068,8 @@
       </div>
     </aside>
   {/if}
+  <SafetyPanel onversion={(version) => releaseVersion = version} />
+
   <TransportBar />
 
   <main class="content">
@@ -3155,22 +3139,6 @@
             {#if externalApp.error}
               <div class="local-error">{externalApp.error}</div>
             {/if}
-            <div class="transport">
-              <button type="button" aria-label={t('aria.previous')} disabled={!externalApp.sessionFound}
-                      onclick={() => externalAction('previous')}>
-                <span class="material-icon" aria-hidden="true">skip_previous</span>
-              </button>
-              <button type="button" class="play-button"
-                      aria-label={externalApp.playing ? t('aria.pause') : t('aria.play')}
-                      disabled={!externalApp.sessionFound}
-                      onclick={() => externalAction(externalApp.playing ? 'pause' : 'resume')}>
-                <span class="material-icon" aria-hidden="true">{externalApp.playing ? 'pause' : 'play_arrow'}</span>
-              </button>
-              <button type="button" aria-label={t('aria.next')} disabled={!externalApp.sessionFound}
-                      onclick={() => externalAction('next')}>
-                <span class="material-icon" aria-hidden="true">skip_next</span>
-              </button>
-            </div>
             <div class="local-secondary">
               <button type="button" class="external-settings" class:active={externalForm !== null}
                       aria-label={t('external.settings')} aria-expanded={externalForm !== null}

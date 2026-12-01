@@ -2,7 +2,12 @@
 //
 //   desktop_probe [--source tidal|ytmusic] [--target app.exe]
 //                 [--seconds N] [--controls] [--serve] [--port N] [--wav out.wav]
-//                 [--dataout N] [--fake]
+//                 [--dataout N] [--fake] [--mod-dir path] [--keep]
+//
+// Settings and logs go to --mod-dir (default: a "mod" folder beside the exe).
+// They start from defaults unless --keep is given. A session marker is kept
+// there as in the mod: a run that is killed makes the next --keep run start in
+// safe mode.
 //
 // --fake replaces the Tidal source with a scripted player, so the transport
 // buttons can be tested without touching any real app.
@@ -12,11 +17,13 @@
 //
 // A simulated sink stands in for the game's mixer: it drains audio in real
 // time and reports level, latency and underruns. Nothing is played back.
-// --serve exposes the dashboard on port 8103 (all interfaces, like the mod).
+// --serve exposes the dashboard, on 127.0.0.1 unless LAN access is switched on.
 // --controls sends pause, play, next and previous to the target app.
 
 #include "../src/bridge_state.h"
 #include "../src/forza_dataout.h"
+#include "../src/safety.h"
+#include "version_generated.h"
 #include "../src/log_file.h"
 #include "../src/options.h"
 #include "../src/rattle_controller.h"
@@ -152,6 +159,8 @@ int main(int argc, char** argv) {
     bool controls = false;
     bool serve = false;
     bool fake = false;
+    bool keep = false;
+    std::filesystem::path mod_dir;
     int port = 8103;
     int dataout_port = 0;
     for (int i = 1; i < argc; ++i) {
@@ -164,6 +173,8 @@ int main(int argc, char** argv) {
         else if (arg == "--controls") controls = true;
         else if (arg == "--serve") serve = true;
         else if (arg == "--fake") fake = true;
+        else if (arg == "--keep") keep = true;
+        else if (arg == "--mod-dir" && has_value) mod_dir = argv[++i];
         else if (arg == "--port" && has_value) port = std::atoi(argv[++i]);
         else if (arg == "--dataout" && has_value) dataout_port = std::atoi(argv[++i]);
         else {
@@ -176,13 +187,23 @@ int main(int argc, char** argv) {
     wchar_t module[MAX_PATH];
     GetModuleFileNameW(nullptr, module, MAX_PATH);
     const auto dir = std::filesystem::path(module).parent_path();
-    bridge::log::init(dir / "desktop_probe.log", "probe");
+    if (mod_dir.empty()) mod_dir = dir / "mod";
+    std::error_code remove_error;
+    std::filesystem::create_directories(mod_dir, remove_error);
+    // Every run starts from defaults; an override must not stick to the next.
+    if (!keep) {
+        std::filesystem::remove(mod_dir / "options.json", remove_error);
+        std::filesystem::remove(mod_dir / "rattle.json", remove_error);
+        std::filesystem::remove(mod_dir / "session.state", remove_error);
+    }
+    bridge::log::init(mod_dir / "logs" / "spotify-radio.log",
+                      std::string(SR_VERSION) + " (desktop probe)");
+
+    bridge::SessionMarker session;
+    const bool crashed = session.begin(mod_dir / "session.state");
 
     bridge::BridgeStateStore store;
-    // Every run starts from defaults; an override must not stick to the next.
-    std::error_code remove_error;
-    std::filesystem::remove(dir / "options.json", remove_error);
-    bridge::PlaybackOptionsStore options(dir / "options.json");
+    bridge::PlaybackOptionsStore options(mod_dir / "options.json");
     options.load();
     {
         auto next = options.snapshot();
@@ -234,8 +255,10 @@ int main(int argc, char** argv) {
 
     // Stands in for the game's audio callback so the Car Audio test sweep and
     // activity meters work in the dashboard. Its output is discarded.
-    std::filesystem::remove(dir / "rattle.json", remove_error);
-    bridge::rattle::Controller rattle(dir, false);
+    bridge::rattle::Controller rattle(mod_dir, false);
+    bridge::SafeMode safety;
+    safety.on_change([&rattle](bool active) { rattle.set_suppressed(active); });
+    if (crashed) safety.enter("crash");
     rattle.load_car_table(dir.parent_path().parent_path() / "data" / "cars.json");
     rattle.set_camera_options(options.snapshot().camera);
     bridge::ForzaDataOut dataout;
@@ -275,6 +298,9 @@ int main(int argc, char** argv) {
             const auto bridge_dir = dir.parent_path().parent_path();
             cfg.ui_dist_dir = bridge_dir / "ui" / "dist";
             cfg.locales_dir = bridge_dir / "locales";
+            cfg.mod_dir = mod_dir;
+            cfg.game = "desktop_probe.exe";
+            cfg.safety = &safety;
             bridge::run_server(
                 cfg, store, options, sources,
                 [&](const bridge::PlaybackOptions& next) {
@@ -326,5 +352,6 @@ int main(int argc, char** argv) {
     tidal.shutdown();
     ytmusic.shutdown();
     bridge::log::shutdown();
+    session.end_clean();
     return 0;
 }

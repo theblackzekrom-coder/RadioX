@@ -46,6 +46,10 @@
 #include "forza_dataout.h"
 #include "rattle_controller.h"
 #include "game_profile.h"
+#include "guard.h"
+#include "input_pump.h"
+#include "safety.h"
+#include "version_generated.h"
 
 #pragma comment(lib, "Psapi.lib")  // GetProcessMemoryInfo (DIAG mem telemetry)
 
@@ -53,6 +57,8 @@ namespace {
 
 HMODULE g_module = nullptr;
 std::atomic<bool> g_running{true};
+// Outlives every thread: DllMain marks the session clean through it.
+bridge::SessionMarker g_session;
 
 std::string to_lower(std::string s) {
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -101,33 +107,6 @@ bool verify_ui_credit_integrity(const std::filesystem::path& ui_dist_dir) {
     return false;
 }
 
-std::string read_release_version(const std::filesystem::path& ui_dist_dir) {
-    auto path = ui_dist_dir / "release.json";
-    std::error_code ec;
-    auto size = std::filesystem::file_size(path, ec);
-    if (ec || size == 0 || size > 16 * 1024) return {};
-
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return {};
-    std::string data(static_cast<size_t>(size), '\0');
-    in.read(data.data(), static_cast<std::streamsize>(data.size()));
-    if (!in) return {};
-
-    std::string key = "\"version\"";
-    size_t pos = data.find(key);
-    if (pos == std::string::npos) return {};
-    pos = data.find(':', pos + key.size());
-    if (pos == std::string::npos) return {};
-    pos = data.find('"', pos + 1);
-    if (pos == std::string::npos) return {};
-    size_t end = data.find('"', pos + 1);
-    if (end == std::string::npos || end <= pos + 1) return {};
-
-    std::string version = data.substr(pos + 1, end - pos - 1);
-    if (version.size() > 64) return {};
-    return version;
-}
-
 void status_sampler(bridge::InProcessInjector& injector,
                     bridge::FmodInject& fmod_inject,
                     bridge::SourceManager& sources,
@@ -162,6 +141,7 @@ void status_sampler(bridge::InProcessInjector& injector,
                           fs.night_runners_dynamic_buffer_mps,
                           fs.night_runners_dynamic_state);
         sources.publish_source_states();
+        bridge::Guard::report_pending();
 
 #if defined(SPOTIFY_RADIO_DIAG)
         // Commit-charge / leak telemetry for the rare "memory maxed out" reports
@@ -310,18 +290,25 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     wchar_t dll_path_buf[MAX_PATH];
     ::GetModuleFileNameW(g_module, dll_path_buf, MAX_PATH);
     auto dll_dir = std::filesystem::path(dll_path_buf).parent_path();
+    const auto mod_dir = dll_dir / "spotify-radio";
     bridge::AppConfig cfg = bridge::resolve_config(dll_dir);
-    std::string package_version = read_release_version(cfg.ui_dist_dir);
+    const std::string game = module_basename_of(0);
 
-#if defined(SPOTIFY_RADIO_PUBLIC) && !defined(SPOTIFY_RADIO_DIAG)
-    bridge::log::init({}, package_version);  // public builds skip on-disk logging entirely
-#else
-    bridge::log::init(dll_dir / "spotify-radio.log", package_version);
-#endif
-    bridge::log::info(std::string("=== Spotify Radio Bridge (version.dll v1) starting, build ")
-                      + __DATE__ + " " + __TIME__
-                      + (package_version.empty() ? "" : " package " + package_version)
-                      + " ===");
+    bridge::log::init(mod_dir / "logs" / "spotify-radio.log",
+                      std::string(SR_RELEASE_NAME) + " " + SR_VERSION + " (built " +
+                          __DATE__ + " " + __TIME__ + ") in " + game);
+    bridge::log::info(std::string("=== ") + SR_RELEASE_NAME + " " + SR_VERSION +
+                      " starting ===");
+
+    // Declared before everything that reacts to it.
+    static bridge::SafeMode safety;
+    // Only the game itself counts; a helper program that happens to load this
+    // DLL must not look like a crashed session.
+    const bool is_game = game.rfind("forza", 0) == 0;
+    const bool crashed = is_game && g_session.begin(mod_dir / "session.state");
+    if (crashed) {
+        bridge::log::warn("[safety] the last session did not end cleanly");
+    }
 #ifdef SPOTIFY_RADIO_DIAG
     bridge::log::info("=== DIAGNOSTIC BUILD — stderr capture + file log enabled ===");
     bridge::stderr_pump::start();
@@ -406,13 +393,19 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         if (runtime_logo_disabled) {
             bridge::log::warn("[logo] runtime-logo-disabled.flag present; "
                               "runtime logo override disabled for this process");
+        } else if (crashed) {
+            bridge::log::warn("[logo] runtime logo override off for this session "
+                              "after the unclean shutdown");
         } else if (injector_attached) {
-            injector.start_runtime_radio_logo_override();
+            bridge::guards::metadata.run(
+                [&] { injector.start_runtime_radio_logo_override(); });
         }
     }
 
     // Declared before fmod_inject so it outlives the audio callback.
     bridge::rattle::Controller rattle(dll_dir / "spotify-radio", true);
+    safety.on_change([&rattle](bool active) { rattle.set_suppressed(active); });
+    if (crashed) safety.enter("crash");
     // cars.json lists FH5 ordinals; elsewhere class and cylinders decide.
     if (bridge::active_profile().id == bridge::GameId::FH5) {
         rattle.load_car_table(dll_dir / "spotify-radio" / "cars.json");
@@ -696,52 +689,66 @@ DWORD WINAPI init_thread_proc(LPVOID) {
 
     transport.set_backend(bridge::source_transport_backend(sources));
 
-    // Watches the skip and camera controls while the game has focus. It only
-    // reads input.
+    // Watches the skip, camera and safe mode controls while the game has
+    // focus. It only reads input.
     std::thread input([&] {
-        using bridge::TransportAction;
-        bridge::rattle::InputReader reader;
-        bridge::rattle::PressDetector presses;
-        auto settings = options.snapshot();
-        bool tried_dataout = dataout_speed;
-        for (int tick = 0; g_running; ++tick) {
-            const bool rattling = rattle.enabled();
-            if (tick % 25 == 0) {
-                settings = options.snapshot();
-                rattle.set_camera_options(settings.camera);
-                if (rattling && !tried_dataout) {
+        bridge::guards::input.run([&] {
+            bridge::rattle::InputReader reader;
+            bridge::InputPump pump(
+                {[&reader](const bridge::rattle::CameraOptions& camera,
+                           const bridge::rattle::SkipOptions& skip) {
+                     return reader.read(camera, skip);
+                 },
+                 [&options](bridge::rattle::CameraOptions& camera,
+                            bridge::rattle::SkipOptions& skip) {
+                     auto current = options.snapshot();
+                     camera = current.camera;
+                     skip = current.skip;
+                 },
+                 &rattle, &transport, &safety});
+            bool tried_dataout = dataout_speed;
+            while (g_running) {
+                if (!tried_dataout && rattle.enabled()) {
                     tried_dataout = true;
                     start_dataout();
                 }
+                pump.tick();
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
-            const bridge::rattle::InputEvents events = presses.step(
-                reader.read(settings.camera, settings.skip), settings.skip);
-            if (rattling && events.resync) {
-                rattle.camera_resync();
-            } else if (rattling && events.camera) {
-                rattle.camera_press();
-            }
-            // Skipping also works in menus and while paused.
-            if (events.next) transport.post(TransportAction::Next);
-            if (events.previous) transport.post(TransportAction::Previous);
-            if (events.media_next) transport.post(TransportAction::Next, true);
-            if (events.media_previous) transport.post(TransportAction::Previous, true);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
+        });
     });
 
-    std::thread sampler(status_sampler, std::ref(injector), std::ref(fmod_inject),
-                        std::ref(sources), std::ref(store));
-    std::thread driving(driving_sampler, std::ref(fmod_inject), std::ref(store));
-    std::thread pump(metadata_pump, std::ref(injector), std::ref(sources),
-                     std::ref(options), logo_dir);
+    // A closed game window counts as a normal exit.
+    std::thread window_watch([&] {
+        bridge::guards::status.run([&] {
+            while (is_game && g_running) {
+                g_session.window_state(bridge::process_has_visible_window());
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        });
+    });
+
+    std::thread sampler([&] {
+        bridge::guards::status.run(
+            [&] { status_sampler(injector, fmod_inject, sources, store); });
+    });
+    std::thread driving([&] {
+        bridge::guards::status.run([&] { driving_sampler(fmod_inject, store); });
+    });
+    std::thread pump([&] {
+        bridge::guards::metadata.run(
+            [&] { metadata_pump(injector, sources, options, logo_dir); });
+    });
 
     bridge::ServerConfig scfg;
     scfg.port         = cfg.port;
     scfg.ui_dist_dir  = cfg.ui_dist_dir;
     scfg.locales_dir  = cfg.locales_dir;
+    scfg.mod_dir      = mod_dir;
+    scfg.game         = game;
+    scfg.safety       = &safety;
     bridge::log::info("HTTP server starting on port " + std::to_string(scfg.port));
-    bridge::run_server(
+    bridge::guards::server.run([&] { bridge::run_server(
         scfg,
         store,
         options,
@@ -777,10 +784,13 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         },
         g_running,
         &rattle,
-        &transport);
+        &transport); });
+    bridge::Guard::report_pending();
+    // Without the dashboard the radio carries on.
+    while (g_running) std::this_thread::sleep_for(std::chrono::seconds(1));
 
-    g_running = false;
     if (input.joinable()) input.join();
+    if (window_watch.joinable()) window_watch.join();
     transport.stop();  // before the sources go away
     dataout.stop();
     if (sampler.joinable()) sampler.join();
@@ -796,6 +806,14 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     radio_source.shutdown();
 
     bridge::log::info("Bridge shutdown.");
+    g_session.end_clean();
+    return 0;
+}
+
+DWORD WINAPI mod_thread_proc(LPVOID parameter) {
+    // If start-up fails the game runs on without the mod.
+    bridge::guards::startup.run([parameter] { init_thread_proc(parameter); });
+    bridge::Guard::report_pending();
     return 0;
 }
 
@@ -806,9 +824,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     case DLL_PROCESS_ATTACH:
         g_module = module;
         ::DisableThreadLibraryCalls(module);
-        ::CreateThread(nullptr, 0, init_thread_proc, nullptr, 0, nullptr);
+        ::CreateThread(nullptr, 0, mod_thread_proc, nullptr, 0, nullptr);
         break;
     case DLL_PROCESS_DETACH:
+        g_session.end_clean();
         g_running = false;
         bridge::stderr_pump::stop();
         bridge::log::shutdown();

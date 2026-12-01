@@ -9,7 +9,7 @@
 // No external/dynamic dependencies — raw Winsock (ws2_32, already linked). The
 // listener binds 127.0.0.1 only and is inert until the user enables Data Out
 // in-game pointing at the same port. If the port can't be bound (another tool
-// already using it) the feature simply fails open.
+// already using it) the feature stays off.
 
 #pragma once
 
@@ -44,11 +44,13 @@ public:
 
 private:
     void run();
+    void close_socket();
 
     std::thread thread_;
     std::atomic<bool> running_{false};
     bool wsa_inited_ = false;
-    uintptr_t socket_ = ~static_cast<uintptr_t>(0);  // INVALID_SOCKET sentinel
+    // INVALID_SOCKET sentinel. Closed by stop() or after a fault.
+    std::atomic<uintptr_t> socket_{~static_cast<uintptr_t>(0)};
     uint16_t port_ = 0;
     SpeedCallback on_speed_;
     PacketCallback on_packet_;

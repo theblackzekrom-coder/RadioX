@@ -1,4 +1,7 @@
 #include "server.h"
+#include "guard.h"
+#include "lan_access.h"
+#include "server_system.h"
 #include "rattle_controller.h"
 #include "transport.h"
 #include "bridge_state.h"
@@ -9,7 +12,6 @@
 #include "source_manager.h"
 #include "spotify_oauth.h"
 
-#define CPPHTTPLIB_NO_EXCEPTIONS
 #include "../vendor/httplib.h"
 
 #include <Windows.h>
@@ -21,6 +23,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string_view>
 #include <thread>
@@ -414,6 +417,26 @@ bool browse_for_folder(const std::string& initial_dir,
     return true;
 }
 
+class GuardedQueue final : public httplib::TaskQueue {
+public:
+    bool enqueue(std::function<void()> fn) override {
+        return pool_.enqueue([fn = std::move(fn)] { guards::server.run(fn); });
+    }
+    void shutdown() override { pool_.shutdown(); }
+
+private:
+    httplib::ThreadPool pool_{CPPHTTPLIB_THREAD_POOL_COUNT,
+                              CPPHTTPLIB_THREAD_POOL_MAX_COUNT};
+};
+
+void register_routes(httplib::Server& svr, const ServerConfig& cfg,
+                     BridgeStateStore& store, PlaybackOptionsStore& options,
+                     SourceManager& sources,
+                     const std::function<void(const PlaybackOptions&)>& on_options_changed,
+                     const std::function<bool(const std::string&)>& on_spotify_oauth,
+                     std::atomic<bool>& running, std::atomic<bool>& serving,
+                     rattle::Controller* rattle, Transport* transport);
+
 } // namespace
 
 void run_server(const ServerConfig& cfg,
@@ -425,8 +448,82 @@ void run_server(const ServerConfig& cfg,
                 std::atomic<bool>& running,
                 rattle::Controller* rattle,
                 Transport* transport) {
-    httplib::Server svr;
+    PinGate gate;
+    std::atomic<bool> restart{false};
+    ensure_lan_secrets(options);
 
+    // One pass per listener: changing LAN access closes it and opens another.
+    while (running.load() && !guards::server.failed()) {
+        restart = false;
+        std::atomic<bool> serving{true};
+        httplib::Server svr;
+        svr.new_task_queue = [] { return new GuardedQueue(); };
+        svr.set_exception_handler([](const httplib::Request& req, httplib::Response& res,
+                                     std::exception_ptr error) {
+            std::string why = "unknown";
+            try {
+                if (error) std::rethrow_exception(error);
+            } catch (const std::exception& e) {
+                why = e.what();
+            } catch (...) {
+            }
+            log::error("[server] " + req.method + " " + req.path + " failed: " + why);
+            res.status = 500;
+            res.set_content("{\"error\":\"internal error\"}", "application/json");
+        });
+        svr.set_pre_routing_handler(
+            [&options, &gate](const httplib::Request& req, httplib::Response& res) {
+                return allow_request(req, res, options, gate)
+                           ? httplib::Server::HandlerResponse::Unhandled
+                           : httplib::Server::HandlerResponse::Handled;
+            });
+        register_system_routes(svr, cfg, options, gate, restart);
+        register_routes(svr, cfg, store, options, sources, on_options_changed,
+                        on_spotify_oauth, running, serving, rattle, transport);
+
+        const char* host = options.snapshot().lan.enabled ? "0.0.0.0" : "127.0.0.1";
+        if (!svr.bind_to_port(host, cfg.port)) {
+            log::error(std::string("[server] cannot listen on ") + host + ":" +
+                       std::to_string(cfg.port) + "; is another program using it?");
+            for (int i = 0; i < 30 && running.load(); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            continue;
+        }
+        // Polls for shutdown, a restart or a failed dashboard, then stops.
+        std::thread watchdog([&] {
+            svr.wait_until_ready();
+            while (serving.load() && running.load() && !restart.load() &&
+                   !guards::server.failed()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            // Let the reply that asked for the restart leave first.
+            if (restart.load()) std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            serving = false;
+            svr.stop();
+        });
+        log::info(std::string("[server] Listening on http://") + host + ":" +
+                  std::to_string(cfg.port));
+        const bool listened = svr.listen_after_bind();
+        const bool expected = !serving.load();
+        serving = false;
+        watchdog.join();
+        if (!listened && !expected) {
+            log::error("[server] listener stopped unexpectedly");
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
+    }
+}
+
+namespace {
+
+void register_routes(httplib::Server& svr, const ServerConfig& cfg,
+                     BridgeStateStore& store, PlaybackOptionsStore& options,
+                     SourceManager& sources,
+                     const std::function<void(const PlaybackOptions&)>& on_options_changed,
+                     const std::function<bool(const std::string&)>& on_spotify_oauth,
+                     std::atomic<bool>& running, std::atomic<bool>& serving,
+                     rattle::Controller* rattle, Transport* transport) {
     // ---- skip controls ------------------------------------------------------
     if (transport) {
         // As for Car Audio, a JSON content type blocks cross-site requests.
@@ -484,7 +581,13 @@ void run_server(const ServerConfig& cfg,
         auto controls_json = [transport, &options] {
             const PlaybackOptions current = options.snapshot();
             const auto& skip = current.skip;
-            std::string body = "{\"padModifier\":";
+            std::string body = "{\"padMode\":";
+            append_json_string(body, skip.pad_mode);
+            body += ",\"padButton\":";
+            append_json_string(body, skip.pad_button);
+            body += ",\"panicKey\":";
+            append_json_string(body, skip.panic_key);
+            body += ",\"padModifier\":";
             append_json_string(body, skip.pad_modifier);
             body += ",\"padNext\":";
             append_json_string(body, skip.pad_next);
@@ -520,6 +623,8 @@ void run_server(const ServerConfig& cfg,
             PlaybackOptions next = options.snapshot();
             auto& skip = next.skip;
             const std::pair<const char*, std::string*> texts[] = {
+                {"padMode", &skip.pad_mode}, {"padButton", &skip.pad_button},
+                {"panicKey", &skip.panic_key},
                 {"padModifier", &skip.pad_modifier}, {"padNext", &skip.pad_next},
                 {"padPrevious", &skip.pad_previous}, {"keyNext", &skip.key_next},
                 {"keyPrevious", &skip.key_previous}};
@@ -608,7 +713,7 @@ void run_server(const ServerConfig& cfg,
     };
 
     svr.Post("/api/spotify/oauth/start",
-             [&](const httplib::Request&, httplib::Response& res) {
+             [&, oauth_redirect_uri](const httplib::Request&, httplib::Response& res) {
         std::string url = spotify_oauth::build_authorize_url(oauth_redirect_uri());
         std::string body = "{\"authUrl\":";
         append_json_string(body, url);
@@ -890,6 +995,8 @@ void run_server(const ServerConfig& cfg,
         next.camera = current.camera;
         // Skip controls have their own endpoint, /api/controls.
         next.skip = current.skip;
+        // So does LAN access, /api/lan, which only this PC may use.
+        next.lan = current.lan;
 
         std::string error;
         if (!options.update(next, &error)) {
@@ -1547,7 +1654,7 @@ void run_server(const ServerConfig& cfg,
 
     // ---- captured apps (Tidal, YouTube Music) --------------------------------
     svr.Post(R"(/api/source/(tidal|ytmusic)/(pause|resume|next|previous))",
-             [&](const httplib::Request& req, httplib::Response& res) {
+             [&, transport](const httplib::Request& req, httplib::Response& res) {
         const std::string id = req.matches[1];
         const std::string action = req.matches[2];
         if (!active_source_is(sources, id)) {
@@ -1560,6 +1667,11 @@ void run_server(const ServerConfig& cfg,
             sources.pause_at_audio_boundary();
         } else if (action == "resume") {
             sources.resume_rewound(0);
+        } else if (transport) {
+            ok = transport
+                     ->request(action == "next" ? TransportAction::Next
+                                                : TransportAction::Previous)
+                     .ok;
         } else if (action == "next") {
             ok = sources.next_track();
         } else {
@@ -1633,7 +1745,7 @@ void run_server(const ServerConfig& cfg,
 
         res.set_content_provider(
             "text/event-stream",
-            [&store, &running](size_t /*offset*/, httplib::DataSink& sink) {
+            [&store, &running, &serving](size_t /*offset*/, httplib::DataSink& sink) {
                 // Initial snapshot.
                 {
                     std::string j = "data: " + store.snapshot_json() + "\n\n";
@@ -1641,7 +1753,7 @@ void run_server(const ServerConfig& cfg,
                 }
                 uint64_t last_rev = store.revision();
                 auto last_beat   = std::chrono::steady_clock::now();
-                while (running.load()) {
+                while (running.load() && serving.load()) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     uint64_t rev = store.revision();
                     if (rev != last_rev) {
@@ -1693,25 +1805,8 @@ void run_server(const ServerConfig& cfg,
         log::warn("[server] UI dist missing index.html at " + cfg.ui_dist_dir.string() + " — serving fallback page.");
     }
 
-    // CORS for dev (when SPA hot-reloads from a separate vite port).
-    svr.set_pre_routing_handler([](const httplib::Request&, httplib::Response& res) {
-        res.set_header("Access-Control-Allow-Origin", "*");
-        return httplib::Server::HandlerResponse::Unhandled;
-    });
-
-    // Background watchdog: poll running flag and gracefully stop httplib.
-    std::thread watchdog([&]() {
-        while (running.load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
-        }
-        svr.stop();
-    });
-
-    log::info("[server] Listening on http://0.0.0.0:" + std::to_string(cfg.port));
-    if (!svr.listen("0.0.0.0", cfg.port)) {
-        log::error("[server] Failed to bind port " + std::to_string(cfg.port));
-    }
-    if (watchdog.joinable()) watchdog.join();
 }
+
+} // namespace
 
 } // namespace bridge

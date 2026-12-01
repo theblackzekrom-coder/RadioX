@@ -41,7 +41,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <DebugInformationFormat>None</DebugInformationFormat>
-      <AdditionalIncludeDirectories>$(ProjectDir)vendor;$(LibrespotcRoot)\include;$(AirplaycRoot)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(IntDir);$(ProjectDir)vendor;$(LibrespotcRoot)\include;$(AirplaycRoot)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -70,6 +70,12 @@
     <ClCompile Include="src\radio_source.cpp" />
     <ClCompile Include="src\camera_tracker.cpp" />
     <ClCompile Include="src\transport.cpp" />
+    <ClCompile Include="src\guard.cpp" />
+    <ClCompile Include="src\safety.cpp" />
+    <ClCompile Include="src\debug_bundle.cpp" />
+    <ClCompile Include="src\lan_access.cpp" />
+    <ClCompile Include="src\server_system.cpp" />
+    <ClCompile Include="src\input_pump.cpp" />
     <ClCompile Include="src\car_table.cpp" />
     <ClCompile Include="src\rattle_controller.cpp" />
     <ClCompile Include="src\rattle_engine.cpp" />
@@ -100,6 +106,12 @@
     <ClInclude Include="src\camera_tracker.h" />
     <ClInclude Include="src\chime.h" />
     <ClInclude Include="src\transport.h" />
+    <ClInclude Include="src\guard.h" />
+    <ClInclude Include="src\safety.h" />
+    <ClInclude Include="src\debug_bundle.h" />
+    <ClInclude Include="src\lan_access.h" />
+    <ClInclude Include="src\server_system.h" />
+    <ClInclude Include="src\input_pump.h" />
     <ClInclude Include="src\transport_sources.h" />
     <ClInclude Include="src\car_table.h" />
     <ClInclude Include="src\dataout_packet.h" />
@@ -119,6 +131,10 @@
     <ClInclude Include="vendor\miniaudio.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- The version and release name come from version.json. -->
+  <Target Name="GenerateVersionHeader" BeforeTargets="ClCompile">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\scripts\gen-version.ps1&quot; -Out &quot;$(ProjectDir)obj\version_generated.h&quot;" />
+  </Target>
   <Target Name="ValidateStreamingDependencies" BeforeTargets="ClCompile">
     <Error Condition="(!Exists('$(ProjectDir)vendor\librespotc\librespotc.h') and !Exists('$(LibrespotcRoot)\include\librespotc\librespotc.h')) or (!Exists('$(ProjectDir)vendor\airplayc\airplayc.h') and !Exists('$(AirplaycRoot)\include\airplayc\airplayc.h')) or (!Exists('$(ProjectDir)vendor\lib\librespotc.lib') and !Exists('$(LibrespotcLibDir)\librespotc.lib')) or (!Exists('$(ProjectDir)vendor\lib\airplayc.lib') and !Exists('$(AirplaycLibDir)\airplayc.lib'))"
            Text="Missing streaming dependencies. Build librespotclib and airplayclib in Release|x64, then copy librespotc.h to bridge\vendor\librespotc, airplayc.h to bridge\vendor\airplayc, and both .lib files to bridge\vendor\lib. Alternatively clone both repositories next to this one or set their Root/LibDir MSBuild properties. See README.md." />

@@ -1,13 +1,13 @@
-// v1 slim HTTP server.
+// v1 slim HTTP server. Listens on 127.0.0.1 unless LAN access is switched on;
+// see server_system.h for who may use it.
 //
-// Two routes only:
+// Main routes:
 //   GET /api/state    — one-shot JSON snapshot of BridgeState
 //   GET /api/events   — SSE stream that emits the JSON snapshot whenever
 //                       the store's revision counter advances
 //   GET /api/options  — current persistent playback options
 //   POST /api/options — validate + persist playback options
 //   GET /*            — static files from the SPA dist directory
-// No auth. No Web API proxy.
 
 #pragma once
 
@@ -25,11 +25,15 @@ class SourceManager;
 struct PlaybackOptions;
 namespace rattle { class Controller; }
 class Transport;
+class SafeMode;
 
 struct ServerConfig {
     uint16_t port = 8103;
     std::filesystem::path ui_dist_dir;  // absolute path to SPA dist/
     std::filesystem::path locales_dir;  // editable locale JSON files
+    std::filesystem::path mod_dir;      // spotify-radio, for the debug bundle
+    std::string game = "unknown";       // for the debug bundle
+    SafeMode* safety = nullptr;
 };
 
 // Blocking — runs on the calling thread. Returns when running goes

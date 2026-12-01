@@ -1,4 +1,5 @@
 #include "radio_source.h"
+#include "guard.h"
 
 #include "bridge_state.h"
 #include "fmod_inject.h"
@@ -1262,8 +1263,11 @@ bool RadioSource::start_stream_locked(const Station& station,
     stop_stream_.store(false, std::memory_order_release);
     playing_.store(false, std::memory_order_release);
     ++stream_generation_;
-    stream_thread_ = std::thread(&RadioSource::stream_thread_fn, this,
-                                 stream_generation_, station, url);
+    stream_thread_ = std::thread(
+        [this, generation = stream_generation_, station, url] {
+            guards::onlineRadio.run(
+                [&] { stream_thread_fn(generation, station, url); });
+        });
     return true;
 }
 
@@ -1277,8 +1281,11 @@ void RadioSource::stop_stream() {
 void RadioSource::start_metadata_locked(const Station& station,
                                         const std::string& url) {
     stop_metadata_.store(false, std::memory_order_release);
-    metadata_thread_ = std::thread(&RadioSource::metadata_thread_fn, this,
-                                   stream_generation_, station, url);
+    metadata_thread_ = std::thread(
+        [this, generation = stream_generation_, station, url] {
+            guards::onlineRadio.run(
+                [&] { metadata_thread_fn(generation, station, url); });
+        });
 }
 
 void RadioSource::stop_metadata() {

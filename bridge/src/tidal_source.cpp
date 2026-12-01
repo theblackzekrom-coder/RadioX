@@ -4,6 +4,7 @@
 // app-matched media-session selection, and the AudioSource contract used here.
 
 #include "tidal_source.h"
+#include "guard.h"
 
 #include "bridge_state.h"
 #include "log_file.h"
@@ -499,7 +500,9 @@ void ExternalAppSource::start_media_thread() {
         std::lock_guard lock(command_mtx_);
         media_stop_ = false;
     }
-    media_thread_ = std::thread([this] { media_thread_fn(); });
+    media_thread_ = std::thread([this] {
+        guards::capture.run([this] { media_thread_fn(); });
+    });
 }
 
 void ExternalAppSource::media_thread_fn() {
@@ -750,7 +753,9 @@ void ExternalAppSource::start_capture() {
         return;
     }
     capture_stop_event_ = stop;
-    capture_thread_ = std::thread([this, stop] { capture_thread_fn(stop); });
+    capture_thread_ = std::thread([this, stop] {
+        guards::capture.run([&] { capture_thread_fn(stop); });
+    });
 }
 
 void ExternalAppSource::stop_capture() {
