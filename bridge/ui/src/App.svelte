@@ -6,6 +6,7 @@
   import TransportBar from './TransportBar.svelte';
   import SafetyPanel from './SafetyPanel.svelte';
   import AppPicker from './AppPicker.svelte';
+  import HudPanel from './HudPanel.svelte';
 
   let s        = $derived($bridgeState);
   let online   = $derived($bridgeOnline);
@@ -64,17 +65,13 @@
   let optimisticSource = $state(null);
   let activeSource = $derived(optimisticSource ?? s.activeSource ?? 'spotify');
 
-  // Captured-app sources (any program, Tidal, YouTube Music).
-  const externalSources = [
-    { id: 'app', icon: 'apps', presets: [] },
-    { id: 'tidal', icon: 'waves', presets: [] },
-    { id: 'ytmusic', icon: 'smart_display',
-      presets: ['YouTube Music.exe', 'brave.exe', 'chrome.exe', 'msedge.exe', 'firefox.exe'] },
-  ];
+  // The captured-app source.
+  const externalSources = [{ id: 'app', icon: 'apps' }];
   const browserExes = ['brave.exe', 'chrome.exe', 'msedge.exe', 'firefox.exe', 'opera.exe', 'vivaldi.exe'];
   let externalInfo = $derived(externalSources.find(item => item.id === activeSource) ?? null);
   let externalApp = $derived(externalInfo ? (s[externalInfo.id] ?? {
-    targetExe: '', mediaSessionId: '', volume: 100, appRunning: false,
+    targetExe: 'auto', appName: '', followedExe: '', favorites: '',
+    mediaSessionId: '', volume: 100, appRunning: false,
     capturing: false, sessionFound: false, playing: false,
     matchedSession: '', sessions: [], error: '',
   }) : null);
@@ -277,13 +274,15 @@
     'aria.equalizer': '5-band equalizer',
     'aria.closeOptions': 'Close options',
     'aria.copyError': 'Copy error message',
-    'source.spotify': 'Spotify',
+    'source.spotify': 'Spotify Connect',
+    'spotify.direct': 'Spotify streams straight into the game, so there is no double audio (unlike capturing the Spotify app).',
+    'external.auto': 'Auto',
+    'external.autoWaiting': 'Auto: play something on this PC',
+    'external.following': 'Auto: {app}',
     'source.airplay': 'AirPlay',
     'source.local': 'Local Files',
     'source.radio': 'Online Radio',
     'source.app': "Any app",
-    'source.tidal': "Tidal",
-    'source.ytmusic': "YouTube Music",
     'source.waitingApp': "Waiting for app",
     'external.startPlaying': "Play something in {app}",
     'external.chooseApp': "Choose what to play on the radio",
@@ -2349,6 +2348,23 @@
     }
   }
 
+  async function saveFavorites(favorites) {
+    externalMessage = '';
+    try {
+      const res = await fetch('/api/source/app/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ favorites }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        externalMessage = data.error || t('external.saveFailed');
+      }
+    } catch {
+      externalMessage = t('external.saveFailed');
+    }
+  }
+
   async function saveExternalSettings(event) {
     event.preventDefault();
     if (!externalForm || externalBusy) return;
@@ -3158,8 +3174,8 @@
                 <div class="np-artist">
                   {#if externalTitled && track.artist}
                     {track.artist}
-                  {:else if activeSource === 'app' && !externalApp.targetExe}
-                    {t('external.chooseApp')}
+                  {:else if externalApp.targetExe === 'auto' && !externalApp.followedExe}
+                    {t('external.autoWaiting')}
                   {:else if !externalApp.appRunning}
                     {t('external.appNotRunning', { app: externalApp.targetExe })}
                   {:else if !externalApp.sessionFound}
@@ -3168,24 +3184,28 @@
                 </div>
               </div>
             </div>
+            {#if externalApp.appName}
+              <div class="local-note app-name">{externalApp.targetExe === 'auto'
+                ? t('external.following', { app: externalApp.appName })
+                : externalApp.appName}</div>
+            {/if}
             {#if externalApp.error}
               <div class="local-error">{externalApp.error}</div>
             {/if}
-            {#if activeSource === 'app' && (appPickerOpen || !externalApp.targetExe)}
-              <AppPicker target={externalApp.targetExe} onpick={pickApp} />
+            {#if appPickerOpen}
+              <AppPicker target={externalApp.targetExe} favorites={externalApp.favorites}
+                         onpick={pickApp} onfavorites={saveFavorites} />
               {#if externalMessage && !externalForm}
                 <div class="local-note">{externalMessage}</div>
               {/if}
             {/if}
             <div class="local-secondary">
-              {#if activeSource === 'app' && externalApp.targetExe}
                 <button type="button" class="external-settings" data-action="change-app"
                         class:active={appPickerOpen} aria-expanded={appPickerOpen}
                         onclick={() => appPickerOpen = !appPickerOpen}>
                   <span class="material-icon" aria-hidden="true">apps</span>
                   {t('external.changeApp')}
                 </button>
-              {/if}
               <button type="button" class="external-settings" class:active={externalForm !== null}
                       aria-label={t('external.settings')} aria-expanded={externalForm !== null}
                       onclick={toggleExternalSettings}>
@@ -3200,14 +3220,6 @@
                   <input type="text" maxlength="128" spellcheck="false"
                          bind:value={externalForm.targetExe} />
                 </label>
-                {#if externalInfo.presets.length}
-                  <div class="local-secondary">
-                    {#each externalInfo.presets as preset}
-                      <button type="button" class:active={externalForm.targetExe === preset}
-                              onclick={() => externalForm.targetExe = preset}>{preset}</button>
-                    {/each}
-                  </div>
-                {/if}
                 {#if browserExes.includes(externalForm.targetExe.trim().toLowerCase())}
                   <div class="local-note">{t('external.browserWarning')}</div>
                 {/if}
@@ -3474,6 +3486,7 @@
             {/if}
           </div>
         {/if}
+        <div class="local-note connect-note">{t('spotify.direct')}</div>
       {/if}
     </div>
     {#if showDrivingIndicator}
@@ -3499,6 +3512,7 @@
   </main>
 
   <CarAudio {t} />
+  <HudPanel />
 
   <footer class="credit">
     <a class="discord-link" href="https://discord.gg/NZT9uNdYbM" target="_blank"
@@ -5205,6 +5219,11 @@
     width: 2.34rem;
     height: 2.34rem;
     z-index: 20;
+  }
+  .connect-note, .app-name {
+    max-width: min(360px, calc(100vw - 32px));
+    margin: 0.4rem auto 0;
+    text-align: center;
   }
   .fork-note {
     margin-top: 0.15rem;

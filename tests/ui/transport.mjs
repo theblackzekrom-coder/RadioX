@@ -56,11 +56,11 @@ await run(async () => {
 
   // The older per-source routes follow the same rules.
   await sleep(3500);
-  await post('/api/source/tidal/previous', '{}');
+  await post('/api/source/app/previous', '{}');
   check(await track() === 'Track 10', 'old previous route restarts after 3 s too');
   await sleep(600);
-  await post('/api/source/tidal/next', '{}');
-  await post('/api/source/tidal/next', '{}');
+  await post('/api/source/app/next', '{}');
+  await post('/api/source/app/next', '{}');
   check(await track() === 'Track 11', 'old next route is debounced too');
   await sleep(600);
 

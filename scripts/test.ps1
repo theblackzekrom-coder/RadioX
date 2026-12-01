@@ -3,7 +3,7 @@
 #   scripts\test.ps1              build, then test
 #   scripts\test.ps1 -SkipBuild   test what is already built
 #
-# The dashboard tests start a stand-in server on ports 8190-8193 (one briefly
+# The dashboard tests start a stand-in server on ports 8190-8194 (one briefly
 # listens on the network) and drive Microsoft Edge headless; they need a network
 # adapter, an audio output device and a free UDP port 5391; the Any app test
 # plays a very quiet tone for a few seconds. The DLL test needs port 8103, which the mod
@@ -39,8 +39,11 @@ Invoke-Test 'engine-and-skip' {
     & (Join-Path $probe 'rattle_test.exe') (Join-Path $Root 'bridge\data\cars.json')
 }
 Invoke-Test 'safety-and-access' { & (Join-Path $probe 'safety_test.exe') }
+Invoke-Test 'sources-and-hud' {
+    & (Join-Path $probe 'hud_test.exe') (Join-Path $output 'hud')
+}
 # The block sees Invoke-Test's variables, so the loop uses its own name.
-foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app') {
+foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app', 'hud_live') {
     Invoke-Test "dashboard-$suite" {
         & node (Join-Path $Root "tests\ui\$suite.mjs") (Join-Path $output $suite)
     }

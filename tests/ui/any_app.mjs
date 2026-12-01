@@ -16,7 +16,7 @@ await run(async () => {
   const player = spawn(exe, [log, '120'], { stdio: 'ignore' });
   const commands = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
 
-  const probe = await startProbe({ port: 8193, modDir: join(out, 'mod-app'), source: 'app' });
+  const probe = await startProbe({ port: 8193, modDir: join(out, 'mod-app'), fake: false });
   try {
     const base = probe.base;
     const get = async (path) => (await fetch(base + path)).json();
@@ -33,8 +33,8 @@ await run(async () => {
 
     await sleep(1500);
     let s = await state();
-    check(s.activeSource === 'app' && s.app.targetExe === '' && !s.app.capturing,
-      'nothing is captured until an app is chosen');
+    check(s.activeSource === 'app' && s.app.targetExe === 'auto' &&
+      s.app.favorites.startsWith('TIDAL.exe,Spotify.exe'), 'starts in Auto with default favourites');
     const { apps } = await get('/api/apps');
     const mine = apps.find((a) => a.exe.toLowerCase() === 'radiox_test_player.exe');
     check(mine?.playing === true && mine.title === 'Test Artist - Song 10',
@@ -44,10 +44,15 @@ await run(async () => {
     await page.desktop();
     await page.go(base + '/', 3000);
     const pick = `document.querySelector('[data-exe="radiox_test_player.exe"]')`;
+    await page.tap(`document.querySelector('[data-action="change-app"]')`);
+    await sleep(600);
+    check(await page.js(`!!document.querySelector('[data-exe="auto"][aria-pressed="true"]')`),
+      'the picker shows Auto as chosen');
     check(await page.js(`!!${pick}`) &&
       (await page.js(`document.body.innerText`)).includes('All PC audio except the game'),
       'dashboard offers the apps and all PC audio');
     await page.shot('any-app-picker.png');
+    await page.js(`${pick}.scrollIntoView({ block: 'nearest' })`);
     await page.tap(pick);
     check(await waitFor(async () => (await state()).app.capturing), 'choosing it starts capture');
     check(await waitFor(async () => (await state()).app.playing), 'audio counts as playing');
@@ -93,8 +98,23 @@ await run(async () => {
 
     check((await post('/api/source/app/config', { targetExe: 'forzahorizon5.exe' })).status === 400,
       'the game itself cannot be chosen');
-    check((await post('/api/source/tidal/config', { targetExe: '*' })).status === 400,
-      'only Any app accepts all PC audio');
+    check((await post('/api/source/tidal/config', { targetExe: '*' })).status === 404,
+      'the old preset routes are gone');
+    await page.tap(change);
+    await page.tap(`document.querySelector('[data-action="favorites"]')`);
+    await page.js(`document.querySelector('[data-favorite="TIDAL.exe"]').scrollIntoView({block:'center'})`);
+    await page.tap(`document.querySelector('[data-favorite="TIDAL.exe"] button[aria-label^="Remove"]')`);
+    check(!(await state()).app.favorites.includes('TIDAL.exe'), 'a favourite can be removed');
+    await page.js(`(() => { const i = document.querySelector('.picker input'); i.value = 'vlc.exe';
+      i.dispatchEvent(new Event('input', {bubbles:true})); i.form.requestSubmit(); })()`);
+    await sleep(700);
+    check((await state()).app.favorites.endsWith('vlc.exe'), 'and added');
+    check((await post('/api/source/app/config', { favorites: 'forzahorizon5.exe' })).status === 400,
+      'the game cannot be a favourite');
+    await page.js(`document.querySelector('[data-exe="auto"]').scrollIntoView({block:'center'})`);
+    await sleep(300);
+    await page.tap(`document.querySelector('[data-exe="auto"]')`);
+    check(await waitFor(async () => (await state()).app.targetExe === 'auto'), 'back to Auto');
     check((await raw(base + '/api/apps', { headers: { Host: 'evil.example' } })).status === 403,
       'the app list is refused under a foreign host name');
 
