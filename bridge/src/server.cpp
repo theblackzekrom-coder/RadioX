@@ -451,6 +451,7 @@ void run_server(const ServerConfig& cfg,
     PinGate gate;
     std::atomic<bool> restart{false};
     ensure_lan_secrets(options);
+    bool bind_reported = false;  // a busy port must not fill the logs
 
     // One pass per listener: changing LAN access closes it and opens another.
     while (running.load() && !guards::server.failed()) {
@@ -483,13 +484,18 @@ void run_server(const ServerConfig& cfg,
 
         const char* host = options.snapshot().lan.enabled ? "0.0.0.0" : "127.0.0.1";
         if (!svr.bind_to_port(host, cfg.port)) {
-            log::error(std::string("[server] cannot listen on ") + host + ":" +
-                       std::to_string(cfg.port) + "; is another program using it?");
+            if (!bind_reported) {
+                bind_reported = true;
+                log::error(std::string("[server] cannot listen on ") + host + ":" +
+                           std::to_string(cfg.port) +
+                           "; is another program using it? Retrying every 3 s.");
+            }
             for (int i = 0; i < 30 && running.load(); ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
             continue;
         }
+        bind_reported = false;
         // Polls for shutdown, a restart or a failed dashboard, then stops.
         std::thread watchdog([&] {
             svr.wait_until_ready();
@@ -1788,13 +1794,9 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
                 "<main style=\"max-width:680px;margin:0 auto;line-height:1.5\">"
                 "<h1 style=\"margin:0 0 12px\">Spotify Radio - Install incomplete</h1>"
                 "<p style=\"font-size:18px\">The bridge is running, but the dashboard files were not found.</p>"
-                "<p>Close the game and extract the full release ZIP directly into your Forza Horizon 6 game "
-                "folder, then allow Windows to merge and overwrite files.</p>"
-                "<p>Make sure these folders from the ZIP are present in the game folder:</p>"
-                "<ul>"
-                "<li><code>spotify-radio/ui/dist</code> - dashboard files</li>"
-                "<li><code>media</code> - patched radio/audio assets</li>"
-                "</ul>"
+                "<p>Close the game and extract the full release ZIP into your Forza Horizon game "
+                "folder, beside the game's exe, allowing Windows to overwrite files.</p>"
+                "<p>The <code>spotify-radio/ui/dist</code> folder holds the dashboard files.</p>"
                 "<p>Do not copy only <code>version.dll</code>. This page is reachable because "
                 "<code>version.dll</code> is installed, but the rest of the package is missing or incomplete.</p>"
                 "<p><a href=\"/api/state\" style=\"color:#1DB954\">Open technical status JSON</a></p>"

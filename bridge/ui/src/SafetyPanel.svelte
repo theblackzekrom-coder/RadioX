@@ -69,7 +69,7 @@
       <div class="safe">
         <strong>Safe mode</strong>
         <span>Bass Rattle, screen shake and keyboard and controller reading are off.
-          {reasons[system.safeMode.reason] ?? ''} Media keys and these buttons still work.</span>
+          {reasons[system.safeMode.reason] ?? ''} Music and these buttons still work.</span>
         <button type="button" data-action="leave-safe-mode" disabled={busy}
                 onclick={() => change('/api/safemode', { active: false })}>Turn safe mode off</button>
       </div>

@@ -4301,9 +4301,11 @@ void InProcessInjector::fh5_radio_logo_probe_loop() {
                 [profile_copy, base_copy, generation]() mutable {
                     Fh5AllResScanResult result{};
                     result.generation = generation;
-                    result.found = fh5_find_streamer_logo_targets(
-                        profile_copy, base_copy, result.targets, result.stats,
-                        true);
+                    guards::metadata.run([&] {
+                        result.found = fh5_find_streamer_logo_targets(
+                            profile_copy, base_copy, result.targets, result.stats,
+                            true);
+                    });
                     return result;
                 });
         }

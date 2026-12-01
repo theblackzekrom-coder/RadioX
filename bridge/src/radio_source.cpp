@@ -1080,6 +1080,7 @@ void RadioSource::resume_last_station_async() {
     if (resume_thread_.joinable()) resume_thread_.join();
 
     resume_thread_ = std::thread([this, station = std::move(station), id]() mutable {
+        guards::onlineRadio.run([&] {
         auto done = [this]() {
             resume_in_progress_.store(false, std::memory_order_release);
         };
@@ -1101,6 +1102,7 @@ void RadioSource::resume_last_station_async() {
                       + (error.empty() ? std::string("unknown error") : error));
         }
         done();
+        });
     });
 }
 

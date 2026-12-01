@@ -409,6 +409,7 @@ void AirPlayPlayer::schedule_volume_restore(const char* reason, uint32_t delay_m
     volume_restore_thread_ = std::jthread(
         [this, generation, delay_ms, reason_text, restore_db](
             std::stop_token stop_token) {
+            guards::airplay.run([&] {
             auto sleep_interruptible = [&stop_token](uint32_t ms) {
                 const auto sleep_until =
                     std::chrono::steady_clock::now() +
@@ -450,6 +451,7 @@ void AirPlayPlayer::schedule_volume_restore(const char* reason, uint32_t delay_m
                       " db=" + std::to_string(db) +
                       " percent=" + std::to_string(percent_from_db(db)) +
                       " ok=" + std::to_string(ok));
+            });
         });
 }
 
