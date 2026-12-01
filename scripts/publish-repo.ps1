@@ -43,7 +43,7 @@ if ($exposed) {
 $login = Get-Output $gh api user --jq .login
 if (-not $login) { throw 'Not signed in: run gh auth login.' }
 if ($login -ine $owner) { throw "Signed in as $login, but version.json publishes to $owner." }
-$existing = Get-Output $gh repo view $fork --json isFork,parent
+$existing = Get-Output $gh repo view $fork --json 'isFork,parent'
 if ($existing) {
     $info = $existing | ConvertFrom-Json
     if (-not $info.isFork -or "$($info.parent.owner.login)/$($info.parent.name)" -ine $upstream) {
