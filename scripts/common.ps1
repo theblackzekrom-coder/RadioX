@@ -6,7 +6,9 @@ $VersionInfo = Get-Content -Raw -Encoding UTF8 (Join-Path $Root 'version.json') 
 
 # Runs a native command and stops on a non-zero exit code.
 function Invoke-Checked {
-    $command, $rest = $args
+    $command = $args[0]
+    # Always an array: splatting a lone string passes it wrongly.
+    $rest = @($args | Select-Object -Skip 1)
     # Tools such as git write progress to stderr; only the exit code counts.
     $ErrorActionPreference = 'Continue'
     & $command @rest

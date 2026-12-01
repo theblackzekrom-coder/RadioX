@@ -5,7 +5,8 @@ Versions follow [semantic versioning](https://semver.org).
 ## [1.0.0-rc1] - 2026-12-01
 
 First release candidate of **spotify-radio – Tidal & Car Audio Edition**, a
-modified version of matkhl/FH6-Spotify-Radio. **Not yet verified in game.**
+modified version of matkhl/FH6-Spotify-Radio. Please report problems with a
+debug bundle.
 
 ### Added
 
@@ -41,7 +42,8 @@ modified version of matkhl/FH6-Spotify-Radio. **Not yet verified in game.**
 
 ### Known limitations
 
-- The camera order, FH5 default bindings and the Forza Link menu path have not
-  been verified in game.
+- The default camera order and the FH5 bindings named in the documentation come
+  from published guides and may not match your setup. The menu path for
+  unbinding Forza Link is unverified.
 - A forced close of the game starts the next session in safe mode.
 - Forza Horizon 6 is untested in this edition.
