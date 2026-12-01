@@ -1,4 +1,5 @@
 #include "options.h"
+#include "audio_apps.h"
 #include "lan_access.h"
 
 #include "log_file.h"
@@ -312,10 +313,11 @@ bool extract_json_float_array(std::string_view json,
 // Missing or invalid external-app keys keep their defaults, so a bad value
 // never discards the rest of options.json.
 void parse_external_app(std::string_view json, const std::string& prefix,
-                        ExternalAppOptions& out) {
+                        ExternalAppOptions& out, bool any_app = false) {
     std::string text;
     if (extract_json_string(json, prefix + "TargetExe", text) &&
-        is_valid_external_target_exe(text)) {
+        (is_valid_external_target_exe(text) ||
+         (any_app && (text.empty() || text == kAllAudioTarget)))) {
         out.target_exe = text;
     }
     if (extract_json_string(json, prefix + "MediaSessionId", text) &&
@@ -485,7 +487,7 @@ bool is_valid_volume_normalization(std::string_view value) {
 
 bool is_valid_active_source(std::string_view value) {
     return value == "spotify" || value == "tidal" || value == "ytmusic" ||
-           value == "airplay" || value == "local" || value == "radio" ||
+           value == "app" || value == "airplay" || value == "local" || value == "radio" ||
            value == "vanilla";
 }
 
@@ -547,8 +549,10 @@ bool is_valid_external_media_session_id(std::string_view value) {
     return true;
 }
 
-bool is_valid_external_app_options(const ExternalAppOptions& value) {
-    return is_valid_external_target_exe(value.target_exe) &&
+bool is_valid_external_app_options(const ExternalAppOptions& value, bool any_app) {
+    const bool open = any_app && (value.target_exe.empty() ||
+                                  value.target_exe == kAllAudioTarget);
+    return (open || is_valid_external_target_exe(value.target_exe)) &&
            is_valid_external_media_session_id(value.media_session_id) &&
            value.volume_percent <= kMaxExternalAppVolumePercent;
 }
@@ -1083,6 +1087,7 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     }
     parse_external_app(json, "tidal", out.tidal);
     parse_external_app(json, "ytmusic", out.ytmusic);
+    parse_external_app(json, "app", out.app, true);
     parse_camera(json, out.camera);
     parse_skip(json, out.camera, out.skip);
     parse_lan(json, out.lan);
@@ -1247,6 +1252,7 @@ std::string options_to_json(const PlaybackOptions& options, bool include_secrets
             options.metadata_truncation_length);
     append_external_app(out, "tidal", options.tidal);
     append_external_app(out, "ytmusic", options.ytmusic);
+    append_external_app(out, "app", options.app);
     append_camera(out, options.camera);
     append_skip(out, options.skip);
     out << ",\"lanAccess\":" << (options.lan.enabled ? "true" : "false");
@@ -1442,7 +1448,8 @@ bool PlaybackOptionsStore::update(const PlaybackOptions& options, std::string* e
         return false;
     }
     if (!is_valid_external_app_options(options.tidal) ||
-        !is_valid_external_app_options(options.ytmusic)) {
+        !is_valid_external_app_options(options.ytmusic) ||
+        !is_valid_external_app_options(options.app, true)) {
         if (error) *error = "invalid external app settings";
         return false;
     }

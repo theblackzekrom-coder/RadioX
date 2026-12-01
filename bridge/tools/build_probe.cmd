@@ -19,6 +19,7 @@ cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\camera_tracker.cpp" ^
   "%BRIDGE%\src\forza_dataout.cpp" "%BRIDGE%\src\transport.cpp" ^
   "%BRIDGE%\src\guard.cpp" "%BRIDGE%\src\safety.cpp" ^
+  "%BRIDGE%\src\audio_apps.cpp" ^
   "%BRIDGE%\src\debug_bundle.cpp" "%BRIDGE%\src\lan_access.cpp" ^
   "%BRIDGE%\src\server_system.cpp" "%BRIDGE%\src\input_pump.cpp" ^
   /link ole32.lib mmdevapi.lib runtimeobject.lib winhttp.lib crypt32.lib ^

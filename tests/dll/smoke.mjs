@@ -26,7 +26,7 @@ await run(async () => {
   }
   const game = join(out, 'stand-in');
   rmSync(game, { recursive: true, force: true });
-  const mod = join(game, 'spotify-radio');
+  const mod = join(game, 'radiox');
   mkdirSync(mod, { recursive: true });
   // The name makes the mod treat the process as the game.
   const exe = join(game, 'forzastandin.exe');
@@ -72,7 +72,7 @@ await run(async () => {
   check(rattle.enabled === true && rattle.shake === false, 'first-run rattle on, shake off');
   check((await child.exited) === 0, 'the host exits normally');
   check(marker() === 'clean', 'a normal exit is marked clean');
-  const log = readFileSync(join(mod, 'logs', 'spotify-radio.log'), 'utf8');
+  const log = readFileSync(join(mod, 'logs', 'radiox.log'), 'utf8');
   check(log.split('\n')[0].includes(versionInfo.version) &&
     log.split('\n')[0].includes('forzastandin.exe'), 'log header names the version and process');
 
@@ -86,6 +86,6 @@ await run(async () => {
   state = await system();
   check(state?.safeMode.active === true && state.safeMode.reason === 'crash',
     'the next start is in safe mode');
-  check(existsSync(join(mod, 'logs', 'spotify-radio.1.log')), 'the earlier log is kept');
+  check(existsSync(join(mod, 'logs', 'radiox.1.log')), 'the earlier log is kept');
   await child.exited;
 });

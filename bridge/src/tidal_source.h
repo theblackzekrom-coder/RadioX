@@ -8,6 +8,10 @@
 // The default target is TIDAL.exe; any app that plays audio can be configured.
 // One instance exists per playback mode, each with its own target.
 //
+// The "Any app" instance (any_app) also accepts "*", everything the PC plays
+// except the game, and still works with programs that have no media session: the
+// window title stands in for the track and playback commands go to that window.
+//
 // Capture and media-session handling are adapted from
 // g0ldyy/fh6-universal-radio (GPL-3.0), src/sources/external_audio_source.cpp
 // and src/sources/external_media_session.cpp. See THIRD_PARTY_NOTICES.md.
@@ -52,7 +56,7 @@ public:
 
     // id and display_name must be string literals.
     ExternalAppSource(const char* id, const char* display_name, Sink sink,
-                      Settings settings);
+                      Settings settings, bool any_app = false);
     ~ExternalAppSource() override;
 
     ExternalAppSource(const ExternalAppSource&) = delete;
@@ -99,6 +103,8 @@ public:
 
 private:
     enum class Command { Pause, Play, Next, Previous, Restart };
+    // Audio this recent means "playing" when no media session says so.
+    static constexpr uint64_t kAudibleHoldMs = 1500;
 
     struct Media;  // C++/WinRT state, owned by the media thread.
 
@@ -107,13 +113,17 @@ private:
     void run_command(Media& media, Command command);
     void poll_media(Media& media);
     void clear_media_state_locked();
+    // Without a media session: state from the program's window and its audio.
+    bool poll_window(const Settings& settings, uint64_t revision,
+                     std::vector<std::string>& ids);
     bool enqueue(Command command);
 
     void start_capture();
     void stop_capture();
     void capture_thread_fn(void* stop_event);
     // Captures one process until it exits, capture fails, or stop is signalled.
-    void capture_process(uint32_t pid, void* stop_event);
+    // exclude: capture everything except that process tree.
+    void capture_process(uint32_t pid, void* stop_event, bool exclude = false);
     void deliver_pcm(const int16_t* samples, size_t frames);
     void set_capture_error(std::string error);
 
@@ -122,6 +132,7 @@ private:
 
     const char* const id_;
     const char* const display_name_;
+    const bool any_app_;
     Sink sink_;
 
     // The target's media session is the one Windows sends media keys to.
@@ -137,6 +148,7 @@ private:
     bool can_next_ = false;
     bool can_previous_ = false;
     bool position_known_ = false;
+    bool window_control_ = false;  // commands go to the program's window
     uint32_t position_base_ms_ = 0;
     std::chrono::steady_clock::time_point position_sampled_at_{};
     // After a transport command, trust the requested state briefly so a stale
@@ -161,6 +173,7 @@ private:
     std::atomic<bool> app_running_{false};
     std::atomic<bool> capturing_{false};
     std::atomic<float> gain_{1.0f};
+    std::atomic<uint64_t> last_audible_ms_{0};
     std::atomic<uint64_t> settings_revision_{0};
 
     // Capture-thread-only jitter buffer.

@@ -2,6 +2,7 @@
 #include "guard.h"
 #include "lan_access.h"
 #include "server_system.h"
+#include "audio_apps.h"
 #include "rattle_controller.h"
 #include "transport.h"
 #include "bridge_state.h"
@@ -365,7 +366,7 @@ bool browse_for_folder(const std::string& initial_dir,
         dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
                            FOS_PATHMUSTEXIST);
     }
-    dialog->SetTitle(L"Select music folder for FH6 Radio");
+    dialog->SetTitle(L"Select music folder for RadioX");
 
     std::wstring initial = wide_from_utf8(initial_dir);
     if (!initial.empty()) {
@@ -746,7 +747,7 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
             std::string b =
                 "<!doctype html><html><head><meta charset=utf-8>"
                 "<meta name=viewport content='width=device-width,initial-scale=1'>"
-                "<title>FH6 Spotify Radio</title><style>:root{color-scheme:dark}"
+                "<title>RadioX</title><style>:root{color-scheme:dark}"
                 "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');"
                 "*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;"
                 "place-items:center;padding:24px;color:#fff;background:#0a0a0a;"
@@ -997,6 +998,7 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
         // restricts who may change them.
         next.tidal = current.tidal;
         next.ytmusic = current.ytmusic;
+        next.app = current.app;
         // The camera bindings are edited in the file, not through this API.
         next.camera = current.camera;
         // Skip controls have their own endpoint, /api/controls.
@@ -1659,7 +1661,32 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
     });
 
     // ---- captured apps (Tidal, YouTube Music) --------------------------------
-    svr.Post(R"(/api/source/(tidal|ytmusic)/(pause|resume|next|previous))",
+    // Programs that could be captured. Their names and window titles are
+    // private, so only this PC sees them.
+    svr.Get("/api/apps", [](const httplib::Request& req, httplib::Response& res) {
+        res.set_header("Cache-Control", "no-store");
+        if (!is_loopback_address(req.remote_addr)) {
+            res.status = 403;
+            res.set_content(json_ok(false, "choose the app on the game PC"),
+                            "application/json");
+            return;
+        }
+        std::string body = "{\"apps\":[";
+        bool first = true;
+        for (const AudioApp& app : list_audio_apps()) {
+            body += first ? "{\"exe\":" : ",{\"exe\":";
+            append_json_string(body, app.exe);
+            body += ",\"title\":";
+            append_json_string(body, app.title);
+            body += ",\"playing\":";
+            body += app.playing ? "true}" : "false}";
+            first = false;
+        }
+        body += "]}";
+        res.set_content(body, "application/json");
+    });
+
+    svr.Post(R"(/api/source/(tidal|ytmusic|app)/(pause|resume|next|previous))",
              [&, transport](const httplib::Request& req, httplib::Response& res) {
         const std::string id = req.matches[1];
         const std::string action = req.matches[2];
@@ -1688,7 +1715,7 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
                         "application/json");
     });
 
-    svr.Post(R"(/api/source/(tidal|ytmusic)/config)",
+    svr.Post(R"(/api/source/(tidal|ytmusic|app)/config)",
              [&](const httplib::Request& req, httplib::Response& res) {
         auto fail = [&res](int status, std::string_view error) {
             res.status = status;
@@ -1702,7 +1729,9 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
         }
         const std::string id = req.matches[1];
         PlaybackOptions next = options.snapshot();
-        ExternalAppOptions& app = id == "tidal" ? next.tidal : next.ytmusic;
+        ExternalAppOptions& app = id == "tidal"     ? next.tidal
+                                  : id == "ytmusic" ? next.ytmusic
+                                                    : next.app;
         const ExternalAppOptions before = app;
         if (has_json_key(req.body, "targetExe") &&
             !extract_json_string(req.body, "targetExe", app.target_exe)) {
@@ -1719,7 +1748,7 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
             fail(400, "invalid volume");
             return;
         }
-        if (!is_valid_external_app_options(app)) {
+        if (!is_valid_external_app_options(app, id == "app")) {
             fail(400, "targetExe must be an .exe name (not the game); volume 0-300");
             return;
         }
@@ -1788,15 +1817,15 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
         svr.Get("/", [](const httplib::Request&, httplib::Response& res) {
             res.set_content(
                 "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
-                "<title>Spotify Radio - Install incomplete</title></head>"
+                "<title>RadioX - Install incomplete</title></head>"
                 "<body style=\"background:#121212;color:#fff;font-family:Segoe UI,Arial,sans-serif;"
                 "margin:0;padding:40px 20px\">"
                 "<main style=\"max-width:680px;margin:0 auto;line-height:1.5\">"
-                "<h1 style=\"margin:0 0 12px\">Spotify Radio - Install incomplete</h1>"
+                "<h1 style=\"margin:0 0 12px\">RadioX - Install incomplete</h1>"
                 "<p style=\"font-size:18px\">The bridge is running, but the dashboard files were not found.</p>"
                 "<p>Close the game and extract the full release ZIP into your Forza Horizon game "
                 "folder, beside the game's exe, allowing Windows to overwrite files.</p>"
-                "<p>The <code>spotify-radio/ui/dist</code> folder holds the dashboard files.</p>"
+                "<p>The <code>radiox/ui/dist</code> folder holds the dashboard files.</p>"
                 "<p>Do not copy only <code>version.dll</code>. This page is reachable because "
                 "<code>version.dll</code> is installed, but the rest of the package is missing or incomplete.</p>"
                 "<p><a href=\"/api/state\" style=\"color:#1DB954\">Open technical status JSON</a></p>"

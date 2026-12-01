@@ -31,7 +31,7 @@ struct ServerConfig {
     uint16_t port = 8103;
     std::filesystem::path ui_dist_dir;  // absolute path to SPA dist/
     std::filesystem::path locales_dir;  // editable locale JSON files
-    std::filesystem::path mod_dir;      // spotify-radio, for the debug bundle
+    std::filesystem::path mod_dir;      // radiox, for the debug bundle
     std::string game = "unknown";       // for the debug bundle
     SafeMode* safety = nullptr;
 };

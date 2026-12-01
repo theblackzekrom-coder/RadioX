@@ -14,6 +14,11 @@
 
 namespace bridge {
 
+// Sources that capture another program's audio (see tidal_source.h).
+inline bool is_captured_app(std::string_view id) {
+    return id == "tidal" || id == "ytmusic" || id == "app";
+}
+
 class BridgeStateStore;
 
 struct SourceTrack {

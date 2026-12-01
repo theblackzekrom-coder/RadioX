@@ -132,7 +132,7 @@
           change settings. The connection is not encrypted, so use this only on a network you
           trust. If Windows asks about the firewall, allow private networks only.</small>
         <small>To get a new PIN, close the game and delete lanPin from
-          spotify-radio\options.json.</small>
+          radiox\options.json.</small>
       {:else}
         <small>Off: only this PC can open the dashboard. Turning it on shows a PIN and the
           address to open on your phone.</small>

@@ -6,11 +6,11 @@ AppConfig resolve_config(const std::filesystem::path& dll_dir) {
     AppConfig cfg;
     std::error_code ec;
 
-    // Shipped layout: <game>/spotify-radio/ui/dist next to the DLL.
-    auto packaged = dll_dir / "spotify-radio" / "ui" / "dist";
+    // Shipped layout: <game>/radiox/ui/dist next to the DLL.
+    auto packaged = dll_dir / "radiox" / "ui" / "dist";
     if (std::filesystem::exists(packaged, ec)) {
         cfg.ui_dist_dir = packaged;
-        cfg.locales_dir = dll_dir / "spotify-radio" / "locales";
+        cfg.locales_dir = dll_dir / "radiox" / "locales";
         return cfg;
     }
 

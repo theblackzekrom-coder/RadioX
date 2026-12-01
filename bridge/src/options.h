@@ -31,7 +31,7 @@ struct LanOptions {
 };
 
 struct PlaybackOptions {
-    std::string active_source = "spotify"; // "spotify", "tidal", "ytmusic", "airplay", "local", "radio", "vanilla"
+    std::string active_source = "spotify"; // "spotify", "tidal", "ytmusic", "app", "airplay", "local", "radio", "vanilla"
     std::string locale = "en";
     std::string menu_playback = "pause"; // "pause" or "silent"
     std::string race_start = "next";  // "restart", "next", "ignore", or "smart"
@@ -86,6 +86,9 @@ struct PlaybackOptions {
     uint32_t metadata_truncation_length = 30; // characters, 10-50
     ExternalAppOptions tidal{"TIDAL.exe", "", 100};
     ExternalAppOptions ytmusic{"brave.exe", "", 100};
+    // "Any app": an exe name, "*" for everything but the game, or empty until
+    // one is chosen.
+    ExternalAppOptions app{"", "", 100};
     // Car Audio camera tracking. Edited in options.json only.
     rattle::CameraOptions camera;
     // Skip controls (controller chord, hotkeys, media keys, sound).
@@ -106,7 +109,9 @@ bool is_valid_local_artist_metadata_mode(std::string_view value);
 uint32_t sanitize_metadata_truncation_length(uint32_t value);
 bool is_valid_external_target_exe(std::string_view value);
 bool is_valid_external_media_session_id(std::string_view value);
-bool is_valid_external_app_options(const ExternalAppOptions& value);
+// any_app also allows an empty target and "*".
+bool is_valid_external_app_options(const ExternalAppOptions& value,
+                                   bool any_app = false);
 std::string truncate_metadata_text(std::string_view value, bool enabled,
                                    uint32_t max_chars);
 bool parse_options_json(std::string_view json, PlaybackOptions& out);

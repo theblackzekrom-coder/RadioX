@@ -1,6 +1,6 @@
 // Runs the Tidal / YouTube Music sources and the dashboard without the game.
 //
-//   desktop_probe [--source tidal|ytmusic] [--target app.exe]
+//   desktop_probe [--source tidal|ytmusic|app] [--target app.exe|*]
 //                 [--seconds N] [--controls] [--serve] [--port N] [--wav out.wav]
 //                 [--dataout N] [--fake] [--mod-dir path] [--keep]
 //
@@ -182,7 +182,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (id != "tidal" && id != "ytmusic") return 2;
+    if (id != "tidal" && id != "ytmusic" && id != "app") return 2;
 
     wchar_t module[MAX_PATH];
     GetModuleFileNameW(nullptr, module, MAX_PATH);
@@ -196,7 +196,7 @@ int main(int argc, char** argv) {
         std::filesystem::remove(mod_dir / "rattle.json", remove_error);
         std::filesystem::remove(mod_dir / "session.state", remove_error);
     }
-    bridge::log::init(mod_dir / "logs" / "spotify-radio.log",
+    bridge::log::init(mod_dir / "logs" / "radiox.log",
                       std::string(SR_VERSION) + " (desktop probe)");
 
     bridge::SessionMarker session;
@@ -209,7 +209,9 @@ int main(int argc, char** argv) {
         auto next = options.snapshot();
         next.active_source = id;
         if (!target.empty()) {
-            (id == "tidal" ? next.tidal : next.ytmusic).target_exe = target;
+            (id == "tidal"     ? next.tidal
+             : id == "ytmusic" ? next.ytmusic
+                               : next.app).target_exe = target;
         }
         std::string error;
         if (!options.update(next, &error)) {
@@ -232,7 +234,9 @@ int main(int argc, char** argv) {
                                     settings(options.snapshot().tidal));
     bridge::ExternalAppSource ytmusic("ytmusic", "YouTube Music", sink,
                                       settings(options.snapshot().ytmusic));
-    auto& source = id == "tidal" ? tidal : ytmusic;
+    bridge::ExternalAppSource any_app("app", "Any app", sink,
+                                      settings(options.snapshot().app), true);
+    auto& source = id == "tidal" ? tidal : id == "ytmusic" ? ytmusic : any_app;
 
     bridge::SourceManager sources;
     sources.set_state_store(&store);
@@ -243,6 +247,7 @@ int main(int argc, char** argv) {
         sources.register_source(tidal);
     }
     sources.register_source(ytmusic);
+    sources.register_source(any_app);
     sources.switch_to(id);
     sources.activate_current_source();
 
@@ -306,6 +311,7 @@ int main(int argc, char** argv) {
                 [&](const bridge::PlaybackOptions& next) {
                     tidal.configure(settings(next.tidal));
                     ytmusic.configure(settings(next.ytmusic));
+                    any_app.configure(settings(next.app));
                 },
                 [](const std::string&) { return false; }, g_running, &rattle,
                 &transport);
@@ -351,6 +357,7 @@ int main(int argc, char** argv) {
     mixer.join();
     tidal.shutdown();
     ytmusic.shutdown();
+    any_app.shutdown();
     bridge::log::shutdown();
     session.end_clean();
     return 0;

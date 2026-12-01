@@ -7,7 +7,7 @@
 
 namespace bridge::rattle {
 
-constexpr wchar_t kSharedName[] = L"Local\\SpotifyRadioRattle";
+constexpr wchar_t kSharedName[] = L"Local\\RadioXRattle";
 constexpr uint32_t kSharedMagic = 0x4C545252u;  // "RRTL"
 constexpr uint32_t kSharedVersion = 1;
 // A reader treats the data as silence once it is older than this.

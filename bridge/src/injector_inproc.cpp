@@ -1028,10 +1028,10 @@ static std::vector<uint32_t> generated_source_icon(std::string_view source,
             uint32_t half = (y - 112) * 58 / 54;
             fill_rect(104 - half, y, 104 + half + 1, y + 1, 0xFF2D7DFFu);
         }
-    } else if (source == "tidal" || source == "ytmusic") {
+    } else if (source == "tidal" || source == "ytmusic" || source == "app") {
         // Generic music note; no third-party trademarks are bundled.
         const uint32_t color =
-            source == "tidal" ? 0xFFFFFFFFu : 0xFFFF4E45u;
+            source == "ytmusic" ? 0xFFFF4E45u : 0xFFFFFFFFu;
         fill_circle(70, 150, 28, color);
         fill_circle(150, 132, 28, color);
         fill_rect(82, 52, 98, 150, color);
@@ -1144,12 +1144,13 @@ static RuntimeLogoImage compose_runtime_logo_image(
             preferred = settings.logo_dir / "local-files.png";
             fallback = settings.logo_dir / "spotify-white.png";
         } else if (settings.active_source == "tidal" ||
-                   settings.active_source == "ytmusic") {
+                   settings.active_source == "ytmusic" ||
+                   settings.active_source == "app") {
             // Optional user-supplied art; otherwise the generated note.
             preferred = settings.logo_dir /
-                        (settings.active_source == "tidal"
-                             ? "tidal.png"
-                             : "youtube-music.png");
+                        (settings.active_source == "tidal"     ? "tidal.png"
+                         : settings.active_source == "ytmusic" ? "youtube-music.png"
+                                                               : "app.png");
         } else if (settings.active_source == "radio") {
             preferred = settings.logo_dir / "online-radio.png";
             fallback = settings.logo_dir / "spotify-white.png";
@@ -3062,7 +3063,8 @@ void InProcessInjector::configure_runtime_radio_logo(
     if (spotify_variant != "color") spotify_variant = "white";
     if (active_source != "airplay" && active_source != "local" &&
         active_source != "radio" && active_source != "vanilla" &&
-        active_source != "tidal" && active_source != "ytmusic") {
+        active_source != "tidal" && active_source != "ytmusic" &&
+        active_source != "app") {
         active_source = "spotify";
     }
     if (artwork_bytes.size() > 4 * 1024 * 1024) {
@@ -4267,19 +4269,19 @@ void InProcessInjector::fh5_radio_logo_probe_loop() {
                 finish();
                 log::info("[fh5-logo] read-only logo probe stopped" +
                           (gamepass_staging_profile
-                               ? std::string("; create spotify-radio\\") +
+                               ? std::string("; create radiox\\") +
                                      kFH5GamePassStagingProbeFlag +
                                      " to enable the bounded staging-copy probe"
                            : gamepass_ui_node_swap_profile
-                               ? std::string("; create spotify-radio\\") +
+                               ? std::string("; create radiox\\") +
                                      kFH5GamePassUiNodeSwapFlag +
                                      " to enable the bounded UI-node wrapper-swap probe"
                            : gamepass_stock_slot_swap_profile
-                               ? std::string("; create spotify-radio\\") +
+                               ? std::string("; create radiox\\") +
                                      kFH5GamePassStockSlotSwapFlag +
                                      " to enable the bounded stock-slot wrapper-swap probe"
                            : gamepass_bcaware_queue_profile
-                               ? std::string("; create spotify-radio\\") +
+                               ? std::string("; create radiox\\") +
                                      kFH5GamePassBcAwareUploadFlag +
                                      " to enable the bounded BC-aware queue-upload probe"
                                 : std::string{}));

@@ -1,6 +1,6 @@
 // File logger for version.dll context (no console available).
 //
-// Writes spotify-radio/logs/spotify-radio.log, flushed on every line. Each
+// Writes radiox/logs/radiox.log, flushed on every line. Each
 // session starts a new file, and so does reaching the size cap; older files are
 // numbered .1, .2, .3 and the oldest is deleted. Thread-safe. Also keeps the
 // last lines and warnings in memory for the dashboard.

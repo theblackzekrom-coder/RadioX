@@ -1,4 +1,4 @@
-// CarOrdinal -> car lookup (spotify-radio/cars.json) and the default rattle
+// CarOrdinal -> car lookup (radiox/cars.json) and the default rattle
 // looseness derived from a car's type and model year.
 //
 // cars.json is converted from https://github.com/gradbradice/forza-car-db

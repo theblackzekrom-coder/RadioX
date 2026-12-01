@@ -1,5 +1,5 @@
 // Settings, per-car profiles, sample loading and activity publishing for the
-// Bass Rattle engine. Persisted in spotify-radio/rattle.json.
+// Bass Rattle engine. Persisted in radiox/rattle.json.
 
 #pragma once
 
@@ -27,7 +27,7 @@ float default_looseness(int car_class, int cylinders);
 
 class Controller {
 public:
-    // mod_dir is the spotify-radio folder. publish = create the shared block
+    // mod_dir is the radiox folder. publish = create the shared block
     // read by the ReShade add-on.
     Controller(std::filesystem::path mod_dir, bool publish);
     ~Controller();

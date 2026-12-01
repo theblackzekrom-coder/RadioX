@@ -26,10 +26,13 @@ export function check(ok, what) {
 const running = new Set();
 
 // port: the dashboard; keep: reuse the settings in modDir.
-export async function startProbe({ port, modDir, keep = false, seconds = 600, extra = [] }) {
+// source "app" runs the real "Any app" source instead of the scripted player.
+export async function startProbe({ port, modDir, keep = false, seconds = 600, extra = [],
+  source = 'tidal' }) {
   const exe = join(root, 'bridge', 'bin', 'probe', 'desktop_probe.exe');
   if (!existsSync(exe)) throw new Error(`build the test tools first: ${exe}`);
-  const child = spawn(exe, ['--source', 'tidal', '--fake', '--serve', '--port', String(port),
+  const child = spawn(exe, ['--source', source, ...(source === 'tidal' ? ['--fake'] : []),
+    '--serve', '--port', String(port),
     '--seconds', String(seconds), '--mod-dir', modDir, ...(keep ? ['--keep'] : []), ...extra],
     { stdio: 'ignore' });
   running.add(child);

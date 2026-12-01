@@ -373,7 +373,7 @@ void LibrespotPlayer::start(bool advertise_for_selection) {
     }
     log::info("[librespot] Advertising Spotify Connect device as \""
               + lc.device_name + "\"");
-    // First run: user picks "FH6 Radio (PC-NAME)" in their Spotify app. Cached
+    // First run: user picks "RadioX (PC-NAME)" in their Spotify app. Cached
     // credentials.dat persists in cache_dir for subsequent silent logins.
 
     // Shipping audio pipeline: librespotc PCM into the native R10 FMOD DSP.
@@ -780,7 +780,7 @@ void LibrespotPlayer::connect_thread_fn() {
         if (attempts == 1 || (attempts % 5) == 0) {
             log::warn("[librespot] Zeroconf wait returned without session ("
                       + msg + ") attempt=" + std::to_string(attempts)
-                      + " — re-advertising FH6 Radio");
+                      + " — re-advertising RadioX");
         }
         // Keep the gap tiny. While we're sleeping, no mDNS record is being
         // broadcast, so the device disappears from the Spotify picker. Even

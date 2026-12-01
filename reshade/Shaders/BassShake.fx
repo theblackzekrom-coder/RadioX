@@ -1,5 +1,5 @@
 // BassShake: jitters the mirrors and screen edges while the radio mod's Car
-// Audio emitters rattle. Needs SpotifyRadioRattle.addon64 for live data; use
+// Audio emitters rattle. Needs RadioXRattle.addon64 for live data; use
 // "Preview" to set it up without the add-on.
 
 #include "ReShade.fxh"

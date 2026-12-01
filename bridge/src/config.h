@@ -15,7 +15,7 @@ struct AppConfig {
 };
 
 // Resolve config relative to the version.dll location. If a packaged
-// `spotify-radio/ui/dist` is alongside, that's preferred. Otherwise the dev
+// `radiox/ui/dist` is alongside, that's preferred. Otherwise the dev
 // fallback under the repo bridge/ui/dist is used.
 AppConfig resolve_config(const std::filesystem::path& dll_dir);
 

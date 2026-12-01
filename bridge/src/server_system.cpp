@@ -27,7 +27,7 @@ constexpr const char* kJson = "application/json";
 constexpr const char* kLoginPage = R"html(<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Radio dashboard - PIN</title>
+<title>RadioX - PIN</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
@@ -36,11 +36,11 @@ form{width:min(320px,100%);display:flex;flex-direction:column;gap:14px;text-alig
 h1{font-size:18px;margin:0}p{margin:0;color:#a0a0a0;font-size:13px}
 input,button{font:inherit;border-radius:10px;border:1px solid #282828;padding:14px}
 input{background:#1a1a1a;color:#fff;text-align:center;font-size:28px;letter-spacing:.3em}
-button{background:#1db954;color:#000;font-weight:700}
+button{background:#22d3ee;color:#000;font-weight:700}
 #message{color:#e74c3c;min-height:1.2em}
 </style></head><body>
 <form id="login">
-<h1>Enter the dashboard PIN</h1>
+<h1>RadioX: enter the PIN</h1>
 <p>It is shown on the game PC under Safety and access.</p>
 <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="PIN">
 <button type="submit">Connect</button>

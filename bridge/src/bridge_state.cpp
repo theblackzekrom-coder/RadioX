@@ -190,7 +190,9 @@ void BridgeStateStore::set_external_source(
     std::string_view source_id, const BridgeState::ExternalAppState& state) {
     {
         std::lock_guard lock(mtx_);
-        (source_id == "ytmusic" ? state_.ytmusic : state_.tidal) = state;
+        (source_id == "app"       ? state_.app
+         : source_id == "ytmusic" ? state_.ytmusic
+                                  : state_.tidal) = state;
     }
     rev_.fetch_add(1, std::memory_order_release);
 }
@@ -598,6 +600,7 @@ std::string BridgeStateStore::snapshot_json() const {
     };
     append_external("tidal", s.tidal);
     append_external("ytmusic", s.ytmusic);
+    append_external("app", s.app);
 
     // source manager
     out += "\"activeSource\":";

@@ -115,7 +115,7 @@ bool https_post_form(const wchar_t* host, const wchar_t* path,
                      const std::string& body, std::string& resp,
                      std::string& error) {
     bool ok = false;
-    HINTERNET hs = ::WinHttpOpen(L"FH6SpotifyRadio/1.0",
+    HINTERNET hs = ::WinHttpOpen(L"RadioX/1.0",
                                  WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hs) { error = "WinHttpOpen failed"; return false; }

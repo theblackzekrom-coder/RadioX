@@ -38,7 +38,7 @@ constexpr size_t kMaxRadioStoreItems = 100;
 constexpr size_t kMaxHttpBodyBytes = 2 * 1024 * 1024;
 constexpr size_t kMaxPlaylistBytes = 256 * 1024;
 constexpr const wchar_t* kRadioBrowserHost = L"de1.api.radio-browser.info";
-constexpr const wchar_t* kUserAgent = L"FH6 Spotify Radio/1.0";
+constexpr const wchar_t* kUserAgent = L"RadioX/1.0";
 
 int64_t now_ms() {
     using namespace std::chrono;

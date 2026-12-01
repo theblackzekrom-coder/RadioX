@@ -23,7 +23,7 @@ std::vector<std::pair<std::string, std::string>> personal_strings();
 std::string redact_personal(
     std::string text, const std::vector<std::pair<std::string, std::string>>& personal);
 
-// mod_dir is the spotify-radio folder. info becomes info.txt.
+// mod_dir is the radiox folder. info becomes info.txt.
 std::string build_debug_bundle(const std::filesystem::path& mod_dir,
                                const std::string& info);
 

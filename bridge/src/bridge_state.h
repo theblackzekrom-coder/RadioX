@@ -81,7 +81,7 @@ struct BridgeState {
     bool        airplay_running = false;
     bool        airplay_connected = false;
     bool        airplay_playing = false;
-    std::string airplay_device_name = "FH6 Radio";
+    std::string airplay_device_name = "RadioX";
     float       airplay_volume_db = -15.0f;
     uint32_t    airplay_volume_percent = 50;
     std::string airplay_error;
@@ -101,6 +101,7 @@ struct BridgeState {
     };
     ExternalAppState tidal{"TIDAL.exe"};
     ExternalAppState ytmusic{"brave.exe"};
+    ExternalAppState app{""};
 
     // ---- local files ----
     bool        local_available = true;

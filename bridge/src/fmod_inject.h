@@ -306,7 +306,7 @@ private:
     void maybe_update_native_dsp_probe(bool r10_active, bool menu_open);
     void remove_native_dsp_probe(const char* reason = nullptr);
 
-    // Runtime-mute path (gated behind spotify-radio/runtime-mute.flag). Mutes the
+    // Runtime-mute path (gated behind radiox/runtime-mute.flag). Mutes the
     // native radio channel during the windows our generator DSP is NOT covering
     // it, so the vanilla curated audio is silenced without the media-folder
     // silent-bank. `apply_native_mute` is idempotent (only calls FMOD on a state

@@ -5,7 +5,7 @@
 //
 // Construction does NOT block. start() spawns a background thread that
 // runs Session::connect() and waits for first credentials. While that
-// thread is waiting on Zeroconf, the host UI can render a "Pick FH6 Radio
+// thread is waiting on Zeroconf, the host UI can render a "Pick RadioX
 // (PC-NAME) from your Spotify app" prompt.
 
 #pragma once
@@ -29,7 +29,7 @@ namespace bridge {
 class BridgeStateStore;
 
 struct LibrespotConfig {
-    std::string device_name = "FH6 Radio";
+    std::string device_name = "RadioX";
     std::filesystem::path cache_dir;
     bool volume_normalization = true;
     bool equalizer_enabled = false;

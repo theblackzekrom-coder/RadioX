@@ -12,7 +12,7 @@ support**, which ReShade itself intends for offline use.
 1. Install ReShade (the add-on support version) for your game, following
    ReShade's own instructions.
 2. Close the game.
-3. Copy `SpotifyRadioRattle.addon64` next to `ForzaHorizon5.exe`.
+3. Copy `RadioXRattle.addon64` next to `ForzaHorizon5.exe`.
 4. Copy `BassShake.fx` into `reshade-shaders\Shaders\`. It uses `ReShade.fxh`,
    which comes with ReShade's standard shaders.
 5. Start the game. In the radio dashboard open **Car Audio** and switch on
@@ -33,7 +33,7 @@ Turn off **Screen shake** in the dashboard, press the safe mode hotkey
 
 ## Uninstall
 
-Delete `SpotifyRadioRattle.addon64` and `BassShake.fx`. Leave ReShade as it is.
+Delete `RadioXRattle.addon64` and `BassShake.fx`. Leave ReShade as it is.
 
 ## License
 

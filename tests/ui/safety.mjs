@@ -38,7 +38,7 @@ await run(async () => {
   check(system.version === versionInfo.version && system.name === versionInfo.name,
     `mod reports ${system.version} from version.json`);
   check(await js(`document.querySelector('.version-label')?.textContent.trim()`) ===
-    'v' + versionInfo.version, 'version shown on the dashboard');
+    'RadioX v' + versionInfo.version, 'name and version shown on the dashboard');
   check(system.features.length > 10 && system.features.every((f) => f.ok), 'all features ok');
   check(system.safeMode.active === false && await banner() === '', 'starts out of safe mode');
   check(await page.clear(toggle) && await page.clear(`document.querySelector('.rattle-toggle')`),
@@ -104,10 +104,10 @@ await run(async () => {
   if (lanIp) {
     check(await reachable(lan), 'listener restarted on the network without restarting');
     const front = await raw(lan + '/');
-    check(front.status === 200 && front.body.includes('Enter the dashboard PIN'),
+    check(front.status === 200 && front.body.includes('enter the PIN'),
       'another device gets the PIN page');
     const asset = await raw(lan + '/car-silhouette.webp');
-    check(asset.body.includes('Enter the dashboard PIN'), 'dashboard files are withheld');
+    check(asset.body.includes('enter the PIN'), 'dashboard files are withheld');
     for (const path of ['/api/system', '/api/options', '/api/state', '/api/events',
       '/api/debug-bundle']) {
       check((await raw(lan + path)).status === 401, `${path} needs the PIN`);
@@ -199,10 +199,10 @@ await run(async () => {
   const file = (name) => readFileSync(join(unpacked, name), 'utf8');
   check(file('info.txt').includes(versionInfo.version) && file('info.txt').includes('features:'),
     'bundle: version information (opens with Windows)');
-  check(file('logs/spotify-radio.log').includes(versionInfo.version), 'bundle: log with version header');
+  check(file('logs/radiox.log').includes(versionInfo.version), 'bundle: log with version header');
   check(file('options.json').includes('"lanPin":"(redacted)"') &&
     file('options.json').includes('"lanToken":"(redacted)"'), 'bundle: PIN redacted');
-  const all = ['info.txt', 'options.json', 'logs/spotify-radio.log'].map(file).join('\n');
+  const all = ['info.txt', 'options.json', 'logs/radiox.log'].map(file).join('\n');
   check(!all.includes(pin) && !all.includes(options().lanToken), 'bundle: no PIN or token anywhere');
   const user = userInfo().username.toLowerCase();
   check(!all.toLowerCase().includes(`users\\${user}`) && !all.toLowerCase().includes(`users/${user}`),

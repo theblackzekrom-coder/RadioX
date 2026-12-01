@@ -862,7 +862,7 @@ NativeDspProbeMode FmodInject::native_dsp_probe_mode_requested() const {
     }
 
     std::error_code ec;
-    auto flag = dll_dir_ / "spotify-radio" / "native-stream-probe.flag";
+    auto flag = dll_dir_ / "radiox" / "native-stream-probe.flag";
     if (!std::filesystem::exists(flag, ec)) return NativeDspProbeMode::Pcm;
     std::string mode = read_text_file_first_word(flag);
     if (mode == "dsp" || mode == "native-dsp") {
@@ -1058,12 +1058,12 @@ bool FmodInject::runtime_mute_enabled() {
     // channel at runtime and anchors the DSP on the active stream by station, so
     // the release no longer ships the silent-bank + RadioInfo XML edits (which
     // game updates periodically overwrote). An optional
-    // spotify-radio/legacy-radio.flag opts back into the old media-dependent
+    // radiox/legacy-radio.flag opts back into the old media-dependent
     // path — that then requires the legacy silent-bank/XML install to mute the
     // vanilla audio.
     std::error_code ec;
     bool legacy = std::filesystem::exists(
-        dll_dir_ / "spotify-radio" / "legacy-radio.flag", ec);
+        dll_dir_ / "radiox" / "legacy-radio.flag", ec);
     native_mute_flag_state_ = legacy ? 0 : 1;
     log::info(legacy
                   ? std::string("[native-mute] legacy-radio.flag present; "
@@ -1079,10 +1079,10 @@ bool FmodInject::radio_dj_diag_enabled() {
     if (radio_dj_diag_flag_state_ >= 0) return radio_dj_diag_flag_state_ == 1;
     std::error_code ec;
     bool enabled = std::filesystem::exists(
-        dll_dir_ / "spotify-radio" / "radio-dj-diag.flag", ec);
+        dll_dir_ / "radiox" / "radio-dj-diag.flag", ec);
     radio_dj_diag_flag_state_ = enabled ? 1 : 0;
     if (enabled) {
-        log::info("[radio-dj-diag] enabled by spotify-radio/radio-dj-diag.flag");
+        log::info("[radio-dj-diag] enabled by radiox/radio-dj-diag.flag");
     }
     return enabled;
 #else
@@ -1097,11 +1097,11 @@ bool FmodInject::night_diag_heartbeat_enabled() {
     }
     std::error_code ec;
     bool enabled = std::filesystem::exists(
-        dll_dir_ / "spotify-radio" / "night-diag-heartbeat.flag", ec);
+        dll_dir_ / "radiox" / "night-diag-heartbeat.flag", ec);
     night_diag_heartbeat_flag_state_ = enabled ? 1 : 0;
     if (enabled) {
         log::info("[night-diag] heartbeat enabled by "
-                  "spotify-radio/night-diag-heartbeat.flag");
+                  "radiox/night-diag-heartbeat.flag");
     }
     return enabled;
 #else
@@ -1116,11 +1116,11 @@ bool FmodInject::native_dsp_status_logs_enabled() {
     }
     std::error_code ec;
     bool enabled = std::filesystem::exists(
-        dll_dir_ / "spotify-radio" / "native-dsp-status.flag", ec);
+        dll_dir_ / "radiox" / "native-dsp-status.flag", ec);
     native_dsp_status_flag_state_ = enabled ? 1 : 0;
     if (enabled) {
         log::info("[native-dsp] status logging enabled by "
-                  "spotify-radio/native-dsp-status.flag");
+                  "radiox/native-dsp-status.flag");
     }
     return enabled;
 #else
@@ -1128,7 +1128,7 @@ bool FmodInject::native_dsp_status_logs_enabled() {
 #endif
 }
 
-// NOTE: the previous opt-IN flag (spotify-radio/runtime-mute.flag) is obsolete —
+// NOTE: the previous opt-IN flag (radiox/runtime-mute.flag) is obsolete —
 // media-free is now the default above. Kept here as a breadcrumb in case the
 // flag-gated behavior needs restoring.
 

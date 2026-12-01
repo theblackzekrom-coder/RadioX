@@ -5,6 +5,7 @@
   import CarAudio from './CarAudio.svelte';
   import TransportBar from './TransportBar.svelte';
   import SafetyPanel from './SafetyPanel.svelte';
+  import AppPicker from './AppPicker.svelte';
 
   let s        = $derived($bridgeState);
   let online   = $derived($bridgeOnline);
@@ -21,7 +22,7 @@
     running: false,
     connected: false,
     playing: false,
-    deviceName: 'FH6 Radio',
+    deviceName: 'RadioX',
     volumeDb: -15,
     volumePercent: 50,
     error: '',
@@ -63,8 +64,9 @@
   let optimisticSource = $state(null);
   let activeSource = $derived(optimisticSource ?? s.activeSource ?? 'spotify');
 
-  // Captured-app sources (Tidal, YouTube Music).
+  // Captured-app sources (any program, Tidal, YouTube Music).
   const externalSources = [
+    { id: 'app', icon: 'apps', presets: [] },
     { id: 'tidal', icon: 'waves', presets: [] },
     { id: 'ytmusic', icon: 'smart_display',
       presets: ['YouTube Music.exe', 'brave.exe', 'chrome.exe', 'msedge.exe', 'firefox.exe'] },
@@ -77,6 +79,10 @@
     matchedSession: '', sessions: [], error: '',
   }) : null);
   let externalForm = $state(null);   // non-null while the settings form is open
+  let appPickerOpen = $state(false);
+  // "Any app" can describe a program from its window title alone.
+  let externalTitled = $derived(externalApp !== null &&
+    (externalApp.sessionFound || (activeSource === 'app' && externalApp.appRunning)));
   let externalMessage = $state('');
   let externalBusy = $state(false);
 
@@ -204,7 +210,7 @@
   const expectedCreditText = 'Made by Big John';
   const expectedCreditHref = 'https://ko-fi.com/big_john';
   const defaultTexts = {
-    'document.title': 'Spotify Radio - FH6 Status',
+    'document.title': 'RadioX',
     'aria.version': 'Version {version}',
     'aria.audioSource': 'Audio source',
     'aria.localFiles': 'Local files',
@@ -275,10 +281,13 @@
     'source.airplay': 'AirPlay',
     'source.local': 'Local Files',
     'source.radio': 'Online Radio',
+    'source.app': "Any app",
     'source.tidal': "Tidal",
     'source.ytmusic': "YouTube Music",
     'source.waitingApp': "Waiting for app",
     'external.startPlaying': "Play something in {app}",
+    'external.chooseApp': "Choose what to play on the radio",
+    'external.changeApp': "Change app",
     'external.appNotRunning': "{app} is not running on the game PC",
     'external.noSession': "Capturing audio, but no media session found",
     'external.settings': "App settings",
@@ -341,10 +350,10 @@
     'prompt.selectAirPlay': 'Select "{device}"',
     'prompt.fromAirPlay': 'from AirPlay or Control Center',
     'prompt.waitingAirPlay': 'Waiting for AirPlay',
-    'prompt.connectSpotify': 'Connect to device "FH6 Radio"',
+    'prompt.connectSpotify': 'Connect to device "RadioX"',
     'prompt.inSpotifyApp': 'in your Spotify app',
     'prompt.playingElsewhere': 'Playing on another device',
-    'prompt.selectSpotify': 'select FH6 Radio in Spotify',
+    'prompt.selectSpotify': 'select RadioX in Spotify',
     'oauth.or': 'or',
     'oauth.login': 'Log in with Spotify',
     'oauth.opening': 'Opening Spotify…',
@@ -421,13 +430,13 @@
     'options.albumArtLogo': 'Album covers',
     'options.albumArtLogoDesc': 'Use track artwork as the in-game station logo when available.',
     'options.customLogo': 'Custom graphic',
-    'options.customLogoDesc': 'Uses spotify-radio/logos/custom.png when album artwork is unavailable or disabled.',
-    'options.customLogoHelp': 'Place a square PNG at spotify-radio/logos/custom.png. Restart the game after changing the file.',
+    'options.customLogoDesc': 'Uses radiox/logos/custom.png when album artwork is unavailable or disabled.',
+    'options.customLogoHelp': 'Place a square PNG at radiox/logos/custom.png. Restart the game after changing the file.',
     'options.spotifyLogoColor': 'Spotify logo',
     'options.spotifyLogoWhite': 'White',
     'options.spotifyLogoWhiteDesc': 'Use the white Spotify default logo.',
     'options.spotifyLogoColored': 'Color',
-    'options.spotifyLogoColoredDesc': 'Use spotify-radio/logos/spotify-color.png when present.',
+    'options.spotifyLogoColoredDesc': 'Use radiox/logos/spotify-color.png when present.',
     'options.metadataDisplay': 'Metadata display',
     'options.truncateMetadata': 'Shorten title and artist',
     'options.truncateMetadataDesc': 'Limit long track and artist text in the Web UI and in-game radio card.',
@@ -2306,6 +2315,7 @@
   $effect(() => {
     // Close the settings form when switching modes.
     activeSource;
+    appPickerOpen = false;
     externalForm = null;
     externalMessage = '';
   });
@@ -2317,6 +2327,26 @@
       mediaSessionId: externalApp.mediaSessionId,
       volume: externalApp.volume,
     };
+  }
+
+  async function pickApp(targetExe) {
+    externalMessage = '';
+    try {
+      const res = await fetch('/api/source/app/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetExe, mediaSessionId: '' }),
+      });
+      if (res.ok) {
+        appPickerOpen = false;
+        externalForm = null;
+      } else {
+        const data = await res.json().catch(() => ({}));
+        externalMessage = data.error || t('external.saveFailed');
+      }
+    } catch {
+      externalMessage = t('external.saveFailed');
+    }
   }
 
   async function saveExternalSettings(event) {
@@ -2630,7 +2660,7 @@
   <div class="backdrop-car" aria-hidden="true"></div>
   {#if releaseVersion}
     <div class="version-label" aria-label={t('aria.version', { version: releaseVersion })}>
-      v{releaseVersion}
+      RadioX v{releaseVersion}
     </div>
   {/if}
   <button class="source-label" class:visible={showSourceLabel}
@@ -3124,10 +3154,12 @@
                 {/if}
               </div>
               <div class="np-text">
-                <div class="np-title">{(externalApp.sessionFound && track.title) || t(`source.${externalInfo.id}`)}</div>
+                <div class="np-title">{(externalTitled && track.title) || t(`source.${externalInfo.id}`)}</div>
                 <div class="np-artist">
-                  {#if externalApp.sessionFound && track.artist}
+                  {#if externalTitled && track.artist}
                     {track.artist}
+                  {:else if activeSource === 'app' && !externalApp.targetExe}
+                    {t('external.chooseApp')}
                   {:else if !externalApp.appRunning}
                     {t('external.appNotRunning', { app: externalApp.targetExe })}
                   {:else if !externalApp.sessionFound}
@@ -3139,7 +3171,21 @@
             {#if externalApp.error}
               <div class="local-error">{externalApp.error}</div>
             {/if}
+            {#if activeSource === 'app' && (appPickerOpen || !externalApp.targetExe)}
+              <AppPicker target={externalApp.targetExe} onpick={pickApp} />
+              {#if externalMessage && !externalForm}
+                <div class="local-note">{externalMessage}</div>
+              {/if}
+            {/if}
             <div class="local-secondary">
+              {#if activeSource === 'app' && externalApp.targetExe}
+                <button type="button" class="external-settings" data-action="change-app"
+                        class:active={appPickerOpen} aria-expanded={appPickerOpen}
+                        onclick={() => appPickerOpen = !appPickerOpen}>
+                  <span class="material-icon" aria-hidden="true">apps</span>
+                  {t('external.changeApp')}
+                </button>
+              {/if}
               <button type="button" class="external-settings" class:active={externalForm !== null}
                       aria-label={t('external.settings')} aria-expanded={externalForm !== null}
                       onclick={toggleExternalSettings}>
@@ -3196,7 +3242,7 @@
               <span class="material-icon icon-away" aria-label={t('aria.connectAirPlay')}>airplay</span>
             </div>
             <div class="np-text">
-              <div class="np-title prompt-title">{t('prompt.selectAirPlay', { device: airplay.deviceName || 'FH6 Radio' })}</div>
+              <div class="np-title prompt-title">{t('prompt.selectAirPlay', { device: airplay.deviceName || 'RadioX' })}</div>
               <div class="np-artist">{t('prompt.fromAirPlay')}</div>
             </div>
           </div>
@@ -3464,6 +3510,7 @@
     <a class="credit-text" href="https://ko-fi.com/big_john" target="_blank" rel="noopener noreferrer">
       Made by Big John
     </a>
+    <div class="fork-note">RadioX is a fork of spotify-radio</div>
     {#if creditIntegrityWarning || bridgeCreditIntegrityWarning}
       <div class="credit-warning">{t('footer.creditWarning')}</div>
     {/if}
@@ -4887,6 +4934,10 @@
   .local-secondary button.active {
     background: rgba(255, 255, 255, 0.06);
   }
+  .local-secondary button.external-settings {
+    width: auto;
+    padding: 0 0.7rem;
+  }
   .local-progress {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
@@ -5154,6 +5205,12 @@
     width: 2.34rem;
     height: 2.34rem;
     z-index: 20;
+  }
+  .fork-note {
+    margin-top: 0.15rem;
+    font-size: 0.66rem;
+    color: var(--text-secondary);
+    opacity: 0.5;
   }
   .credit-warning {
     margin-top: 0.25rem;
@@ -6208,7 +6265,7 @@
     opacity: 0.9;
   }
   .err-item.copied .err-copy {
-    color: #1db954;
+    color: var(--accent);
     opacity: 1;
   }
   .err-hint {

@@ -71,6 +71,7 @@
     <ClCompile Include="src\camera_tracker.cpp" />
     <ClCompile Include="src\transport.cpp" />
     <ClCompile Include="src\guard.cpp" />
+    <ClCompile Include="src\audio_apps.cpp" />
     <ClCompile Include="src\safety.cpp" />
     <ClCompile Include="src\debug_bundle.cpp" />
     <ClCompile Include="src\lan_access.cpp" />
@@ -107,6 +108,7 @@
     <ClInclude Include="src\chime.h" />
     <ClInclude Include="src\transport.h" />
     <ClInclude Include="src\guard.h" />
+    <ClInclude Include="src\audio_apps.h" />
     <ClInclude Include="src\safety.h" />
     <ClInclude Include="src\debug_bundle.h" />
     <ClInclude Include="src\lan_access.h" />

@@ -5,6 +5,7 @@
 
 #include "tidal_source.h"
 #include "guard.h"
+#include "audio_apps.h"
 
 #include "bridge_state.h"
 #include "log_file.h"
@@ -173,12 +174,14 @@ private:
     HANDLE done_;
 };
 
-HRESULT activate_process_loopback(uint32_t pid, ComPtr<IAudioClient>& client) {
+HRESULT activate_process_loopback(uint32_t pid, bool exclude,
+                                  ComPtr<IAudioClient>& client) {
     AUDIOCLIENT_ACTIVATION_PARAMS params{};
     params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
     params.ProcessLoopbackParams.TargetProcessId = pid;
     params.ProcessLoopbackParams.ProcessLoopbackMode =
-        PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
+        exclude ? PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE
+                : PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
 
     PROPVARIANT activation{};
     activation.vt = VT_BLOB;
@@ -282,6 +285,18 @@ struct ExternalAppSource::Media {
         const Settings& settings, std::vector<std::string>* all_ids) {
         media_control::GlobalSystemMediaTransportControlsSession best{nullptr};
         if (!ensure_manager()) return best;
+        // Capturing everything: show and control what Windows calls current.
+        if (settings.target_exe == kAllAudioTarget &&
+            settings.media_session_id.empty()) {
+            for (auto const& session : manager.GetSessions()) {
+                if (all_ids) {
+                    all_ids->push_back(
+                        winrt::to_string(session.SourceAppUserModelId()));
+                }
+            }
+            return manager.GetCurrentSession();
+        }
+        if (settings.target_exe.empty()) return best;
         const std::string wanted = lower_ascii(settings.media_session_id);
         const std::string needle = session_needle(settings.target_exe);
         for (auto const& session : manager.GetSessions()) {
@@ -307,8 +322,9 @@ struct ExternalAppSource::Media {
 };
 
 ExternalAppSource::ExternalAppSource(const char* id, const char* display_name,
-                                     Sink sink, Settings settings)
-    : id_(id), display_name_(display_name), sink_(std::move(sink)) {
+                                     Sink sink, Settings settings, bool any_app)
+    : id_(id), display_name_(display_name), any_app_(any_app),
+      sink_(std::move(sink)) {
     configure(std::move(settings));
 }
 
@@ -438,7 +454,7 @@ bool ExternalAppSource::restart_current_track() {
 bool ExternalAppSource::next_track() {
     {
         std::lock_guard lock(mtx_);
-        if (!session_found_ || !can_next_) return false;
+        if (!window_control_ && (!session_found_ || !can_next_)) return false;
         position_known_ = false;
     }
     return enqueue(Command::Next);
@@ -447,7 +463,7 @@ bool ExternalAppSource::next_track() {
 bool ExternalAppSource::previous_track() {
     {
         std::lock_guard lock(mtx_);
-        if (!session_found_ || !can_previous_) return false;
+        if (!window_control_ && (!session_found_ || !can_previous_)) return false;
         position_known_ = false;
     }
     return enqueue(Command::Previous);
@@ -578,6 +594,15 @@ void ExternalAppSource::run_command(Media& media, Command command) {
         settings = settings_;
     }
     auto session = media.pick(settings, nullptr);
+    if (!session && any_app_ && command != Command::Restart) {
+        void* window = find_app_window(widen(settings.target_exe));
+        const AppCommand message =
+            command == Command::Pause  ? AppCommand::Pause
+            : command == Command::Play ? AppCommand::Play
+            : command == Command::Next ? AppCommand::Next
+                                       : AppCommand::Previous;
+        if (send_app_command(window, message)) return;
+    }
     if (!session) {
         log_warn("no media session for " + settings.target_exe +
                  "; transport command dropped");
@@ -624,8 +649,44 @@ void ExternalAppSource::clear_media_state_locked() {
     can_next_ = false;
     can_previous_ = false;
     position_known_ = false;
+    window_control_ = false;
     playing_hold_until_ = {};
     playing_.store(false, std::memory_order_release);
+}
+
+bool ExternalAppSource::poll_window(const Settings& settings, uint64_t revision,
+                                    std::vector<std::string>& ids) {
+    const bool everything = settings.target_exe == kAllAudioTarget;
+    if (!any_app_ || settings.target_exe.empty()) return false;
+    std::string title;
+    const bool window =
+        !everything && find_app_window(widen(settings.target_exe), &title);
+    if (!window && !app_running_.load(std::memory_order_acquire)) return false;
+    const uint64_t heard = last_audible_ms_.load(std::memory_order_acquire);
+    const bool audible = heard && GetTickCount64() - heard < kAudibleHoldMs;
+
+    SourceTrack next;
+    std::string name = settings.target_exe;
+    if (name.size() > 4) name.resize(name.size() - 4);  // ".exe"
+    next.title = everything ? "All PC audio" : title.empty() ? name : title;
+    next.artist = everything ? "" : name;
+    next.uri = std::string(id_) + ":" + next.title + '\x1f' + next.artist;
+
+    std::lock_guard lock(mtx_);
+    if (revision != settings_revision_.load()) return true;
+    track_ = std::move(next);
+    matched_session_.clear();
+    sessions_ = std::move(ids);
+    media_error_.clear();
+    session_found_ = false;
+    can_next_ = can_previous_ = false;
+    position_known_ = false;
+    window_control_ = window;
+    windows_current_.store(false, std::memory_order_release);
+    if (SteadyClock::now() >= playing_hold_until_) {
+        playing_.store(audible, std::memory_order_release);
+    }
+    return true;
 }
 
 void ExternalAppSource::poll_media(Media& media) {
@@ -640,6 +701,10 @@ void ExternalAppSource::poll_media(Media& media) {
     std::vector<std::string> ids;
     auto session = media.pick(settings, &ids);
     if (!session) {
+        if (poll_window(settings, revision, ids)) {
+            media.track_key.clear();
+            return;
+        }
         std::lock_guard lock(mtx_);
         if (revision != settings_revision_.load()) return;
         clear_media_state_locked();
@@ -665,10 +730,17 @@ void ExternalAppSource::poll_media(Media& media) {
     next.album = winrt::to_string(properties->AlbumTitle());
 
     const auto playback = session.GetPlaybackInfo();
-    const bool playing =
+    const bool session_playing =
         playback.PlaybackStatus() ==
         media_control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::
             Playing;
+    // Capturing everything, a program without a media session may be the one
+    // making the sound while Windows' current session sits paused.
+    const uint64_t heard = last_audible_ms_.load(std::memory_order_acquire);
+    const bool playing =
+        session_playing ||
+        (any_app_ && settings.target_exe == kAllAudioTarget && heard &&
+         GetTickCount64() - heard < kAudibleHoldMs);
     const auto controls = playback.Controls();
 
     const auto timeline = session.GetTimelineProperties();
@@ -680,7 +752,7 @@ void ExternalAppSource::poll_media(Media& media) {
         auto elapsed = timeline.Position() - timeline.StartTime();
         // Players publish the timeline infrequently; extrapolate while playing.
         const auto age = winrt::clock::now() - timeline.LastUpdatedTime();
-        if (playing && age.count() > 0 && age < span) elapsed += age;
+        if (session_playing && age.count() > 0 && age < span) elapsed += age;
         position = std::min(clamp_ms(elapsed), next.duration_ms);
     }
 
@@ -733,6 +805,7 @@ void ExternalAppSource::poll_media(Media& media) {
     sessions_ = std::move(ids);
     media_error_.clear();
     session_found_ = true;
+    window_control_ = false;
     can_next_ = controls.IsNextEnabled();
     can_previous_ = controls.IsPreviousEnabled();
     if (now >= playing_hold_until_) {
@@ -786,10 +859,14 @@ void ExternalAppSource::capture_thread_fn(void* stop_event) {
             std::lock_guard lock(mtx_);
             exe = widen(settings_.target_exe);
         }
-        const uint32_t pid = find_root_process(exe);
+        // "*": everything but this process, which inside the game is the game.
+        const bool everything = any_app_ && exe == widen(kAllAudioTarget);
+        const uint32_t pid = everything    ? GetCurrentProcessId()
+                             : exe.empty() ? 0
+                                           : find_root_process(exe);
         app_running_.store(pid != 0, std::memory_order_release);
         if (pid != 0) {
-            capture_process(pid, stop_event);
+            capture_process(pid, stop_event, everything);
         } else {
             set_capture_error({});
         }
@@ -798,7 +875,8 @@ void ExternalAppSource::capture_thread_fn(void* stop_event) {
     CoUninitialize();
 }
 
-void ExternalAppSource::capture_process(uint32_t pid, void* stop_event) {
+void ExternalAppSource::capture_process(uint32_t pid, void* stop_event,
+                                        bool exclude) {
     const uint64_t revision = settings_revision_.load(std::memory_order_acquire);
 
     HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
@@ -815,7 +893,7 @@ void ExternalAppSource::capture_process(uint32_t pid, void* stop_event) {
     const char* stage = "CreateEvent";
     if (SUCCEEDED(hr)) {
         stage = "Process loopback activation";
-        hr = activate_process_loopback(pid, client);
+        hr = activate_process_loopback(pid, exclude, client);
     }
     if (SUCCEEDED(hr)) {
         // Process loopback has no mix format; Windows converts to the one we
@@ -851,7 +929,9 @@ void ExternalAppSource::capture_process(uint32_t pid, void* stop_event) {
     if (SUCCEEDED(hr)) {
         set_capture_error({});
         capturing_.store(true, std::memory_order_release);
-        log_info("capturing process tree of pid " + std::to_string(pid));
+        log_info(std::string(exclude ? "capturing everything except pid "
+                                     : "capturing process tree of pid ") +
+                 std::to_string(pid));
         staging_.clear();
 
         const HANDLE handles[] = {static_cast<HANDLE>(stop_event), process,
@@ -897,6 +977,13 @@ void ExternalAppSource::capture_process(uint32_t pid, void* stop_event) {
 
 void ExternalAppSource::deliver_pcm(const int16_t* samples, size_t frames) {
     if (frames == 0) return;
+    // Quieter than about -60 dB counts as silence.
+    for (size_t i = 0; i < frames * kChannels; ++i) {
+        if (samples[i] > 32 || samples[i] < -32) {
+            last_audible_ms_.store(GetTickCount64(), std::memory_order_release);
+            break;
+        }
+    }
     const auto now = SteadyClock::now();
     if (now - last_packet_at_ > kStagingStaleAfter) staging_.clear();
     last_packet_at_ = now;

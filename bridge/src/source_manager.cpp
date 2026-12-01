@@ -273,8 +273,7 @@ void SourceManager::service_race_start_offset() {
     };
     if (!source || std::string_view(source->id()) == "airplay" ||
         std::string_view(source->id()) == "radio" ||
-        std::string_view(source->id()) == "tidal" ||
-        std::string_view(source->id()) == "ytmusic") {
+        is_captured_app(source->id())) {
         disarm();
         return;
     }

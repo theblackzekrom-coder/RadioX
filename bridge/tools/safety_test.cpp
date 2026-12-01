@@ -395,7 +395,7 @@ void marker_checks() {
 
 void log_checks() {
     const auto dir = scratch("logs");
-    const auto path = dir / "spotify-radio.log";
+    const auto path = dir / "radiox.log";
     log::init(path, "9.9.9-test", 2000, 3);
     check(contains(read_file(path), "9.9.9-test"), "log: header carries the version");
     for (int i = 0; i < 400; ++i) log::info("line " + std::to_string(i));
@@ -412,7 +412,7 @@ void log_checks() {
           "log: newest lines are current and rotated files keep the header");
     log::init(path, "next", 2000, 3);
     log::shutdown();
-    check(contains(read_file(dir / "spotify-radio.1.log"), "line 399"),
+    check(contains(read_file(dir / "radiox.1.log"), "line 399"),
           "log: a new session keeps the previous one");
     log::init({}, "memory only");
     log::info(std::string(10000, 'x'));
@@ -439,11 +439,11 @@ void bundle_checks(const fs::path& out_dir) {
     fs::create_directories(mod / "librespot-cache");
     std::ofstream(mod / "options.json") << json;
     std::ofstream(mod / "rattle.json") << "{\"enabled\":true}";
-    std::ofstream(mod / "logs" / "spotify-radio.log") << "hello log\n";
+    std::ofstream(mod / "logs" / "radiox.log") << "hello log\n";
     std::ofstream(mod / "librespot-cache" / "credentials.json") << "SECRET-CREDENTIAL";
     const std::string zip = build_debug_bundle(mod, "version test\n");
     check(zip.rfind("PK\x03\x04", 0) == 0 && contains(zip, "info.txt") &&
-              contains(zip, "logs/spotify-radio.log") && contains(zip, "options.json") &&
+              contains(zip, "logs/radiox.log") && contains(zip, "options.json") &&
               contains(zip, "hello log"), "bundle: zip holds logs, settings and info");
     check(!contains(zip, "424242") && !contains(zip, "SECRET-CREDENTIAL") &&
               !contains(zip, "credentials"), "bundle: no PIN and no credential cache");
