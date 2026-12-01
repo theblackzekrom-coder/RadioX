@@ -149,10 +149,8 @@ private:
     std::unique_ptr<Biquad[]> equalizer_;
     bool equalizer_enabled_ = false;
     std::array<float, 5> equalizer_bands_db_{};
-    bool volume_normalization_ = true;
     uint32_t volume_percent_ = 100;
     float volume_gain_ = 1.0f;
-    float replaygain_gain_ = 1.0f;
     std::string title_metadata_mode_ = "metadata";
     std::string artist_metadata_mode_ = "albumArtist";
 

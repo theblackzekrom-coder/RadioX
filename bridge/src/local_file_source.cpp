@@ -2,6 +2,7 @@
 
 #include "bridge_state.h"
 #include "fmod_inject.h"
+#include "guard.h"
 #include "log_file.h"
 
 #include <Windows.h>
@@ -51,26 +52,6 @@ constexpr size_t kFrameBytes = kChannels * sizeof(int16_t);
 constexpr size_t kMaxChunkFrames = 2048;
 constexpr size_t kMinBufferedFrames = 256;
 constexpr size_t kAutoplayQueueSize = 10;
-constexpr size_t kMaxReplayGainTagBytes = 1024 * 1024;
-
-struct ReplayGainMetadata {
-    bool has_track_gain = false;
-    bool has_album_gain = false;
-    bool has_track_peak = false;
-    bool has_album_peak = false;
-    float track_gain_db = 0.0f;
-    float album_gain_db = 0.0f;
-    float track_peak = 0.0f;
-    float album_peak = 0.0f;
-};
-
-struct ReplayGainChoice {
-    bool found = false;
-    bool used_track = false;
-    float gain_db = 0.0f;
-    float peak = 0.0f;
-    float linear_gain = 1.0f;
-};
 
 struct LocalFileMetadata {
     std::string title;
@@ -160,27 +141,6 @@ bool is_known_audio(const std::filesystem::path& path) {
            ext == "aif";
 }
 
-uint32_t read_le32(const uint8_t* p) {
-    return static_cast<uint32_t>(p[0]) |
-           (static_cast<uint32_t>(p[1]) << 8) |
-           (static_cast<uint32_t>(p[2]) << 16) |
-           (static_cast<uint32_t>(p[3]) << 24);
-}
-
-uint32_t read_be32(const uint8_t* p) {
-    return (static_cast<uint32_t>(p[0]) << 24) |
-           (static_cast<uint32_t>(p[1]) << 16) |
-           (static_cast<uint32_t>(p[2]) << 8) |
-           static_cast<uint32_t>(p[3]);
-}
-
-uint32_t read_syncsafe32(const uint8_t* p) {
-    return (static_cast<uint32_t>(p[0] & 0x7f) << 21) |
-           (static_cast<uint32_t>(p[1] & 0x7f) << 14) |
-           (static_cast<uint32_t>(p[2] & 0x7f) << 7) |
-           static_cast<uint32_t>(p[3] & 0x7f);
-}
-
 std::string ascii_lower(std::string_view value) {
     std::string out;
     out.reserve(value.size());
@@ -188,266 +148,6 @@ std::string ascii_lower(std::string_view value) {
         out.push_back(static_cast<char>(std::tolower(c)));
     }
     return out;
-}
-
-bool parse_float_prefix(std::string_view value, float& out) {
-    std::string trimmed = trim_ascii(value);
-    if (trimmed.empty() || trimmed.size() > 64) return false;
-    char* end = nullptr;
-    float parsed = std::strtof(trimmed.c_str(), &end);
-    if (!end || end == trimmed.c_str() || !std::isfinite(parsed)) return false;
-    out = parsed;
-    return true;
-}
-
-bool parse_replaygain_value(std::string_view value, float& out) {
-    if (!parse_float_prefix(value, out)) return false;
-    return out >= -60.0f && out <= 60.0f;
-}
-
-bool parse_replaygain_peak(std::string_view value, float& out) {
-    if (!parse_float_prefix(value, out)) return false;
-    return out > 0.0f && out <= 100.0f;
-}
-
-void store_replaygain_tag(ReplayGainMetadata& metadata,
-                          std::string_view key,
-                          std::string_view value) {
-    std::string lowered = ascii_lower(trim_ascii(key));
-    float parsed = 0.0f;
-    if (lowered == "replaygain_track_gain") {
-        if (parse_replaygain_value(value, parsed)) {
-            metadata.has_track_gain = true;
-            metadata.track_gain_db = parsed;
-        }
-    } else if (lowered == "replaygain_album_gain") {
-        if (parse_replaygain_value(value, parsed)) {
-            metadata.has_album_gain = true;
-            metadata.album_gain_db = parsed;
-        }
-    } else if (lowered == "replaygain_track_peak") {
-        if (parse_replaygain_peak(value, parsed)) {
-            metadata.has_track_peak = true;
-            metadata.track_peak = parsed;
-        }
-    } else if (lowered == "replaygain_album_peak") {
-        if (parse_replaygain_peak(value, parsed)) {
-            metadata.has_album_peak = true;
-            metadata.album_peak = parsed;
-        }
-    }
-}
-
-void store_replaygain_comment(ReplayGainMetadata& metadata,
-                              std::string_view comment) {
-    size_t eq = comment.find('=');
-    if (eq == std::string_view::npos) return;
-    store_replaygain_tag(metadata, comment.substr(0, eq), comment.substr(eq + 1));
-}
-
-std::string ascii_from_text_frame_payload(const uint8_t* data, size_t size) {
-    if (!data || size == 0) return {};
-    std::string out;
-    out.reserve(size);
-    for (size_t i = 0; i < size; ++i) {
-        unsigned char c = data[i];
-        if (c == 0) {
-            continue;
-        } else if (c >= 0x20 && c < 0x7f) {
-            out.push_back(static_cast<char>(c));
-        }
-    }
-    return out;
-}
-
-void parse_id3_txxx_frame(const uint8_t* data,
-                          size_t size,
-                          ReplayGainMetadata& metadata) {
-    if (!data || size <= 1 || size > 4096) return;
-    std::string text = ascii_from_text_frame_payload(data + 1, size - 1);
-    std::string lowered = ascii_lower(text);
-    static constexpr std::string_view keys[] = {
-        "replaygain_track_gain",
-        "replaygain_album_gain",
-        "replaygain_track_peak",
-        "replaygain_album_peak",
-    };
-    for (auto key : keys) {
-        size_t pos = lowered.find(key);
-        if (pos == std::string::npos) continue;
-        size_t value_pos = pos + key.size();
-        while (value_pos < text.size() &&
-               (text[value_pos] == '\n' ||
-                text[value_pos] == '=' ||
-                text[value_pos] == ':' ||
-                std::isspace(static_cast<unsigned char>(text[value_pos])))) {
-            ++value_pos;
-        }
-        store_replaygain_tag(metadata, key, std::string_view(text).substr(value_pos));
-    }
-}
-
-void parse_id3v2_tag(const std::vector<uint8_t>& tag,
-                     ReplayGainMetadata& metadata) {
-    if (tag.size() < 10 || tag[0] != 'I' || tag[1] != 'D' || tag[2] != '3') {
-        return;
-    }
-    uint8_t major = tag[3];
-    if (major < 3 || major > 4) return;
-    size_t pos = 10;
-    if ((tag[5] & 0x40) && pos + 4 <= tag.size()) {
-        uint32_t ext_size = major == 4 ? read_syncsafe32(tag.data() + pos)
-                                       : read_be32(tag.data() + pos) + 4;
-        if (ext_size == 0 || ext_size > tag.size() - pos) return;
-        pos += ext_size;
-    }
-    while (pos + 10 <= tag.size()) {
-        const uint8_t* frame = tag.data() + pos;
-        if (frame[0] == 0) break;
-        std::string id(reinterpret_cast<const char*>(frame), 4);
-        uint32_t frame_size = major == 4 ? read_syncsafe32(frame + 4)
-                                         : read_be32(frame + 4);
-        pos += 10;
-        if (frame_size == 0 || frame_size > tag.size() - pos) break;
-        if (id == "TXXX") {
-            parse_id3_txxx_frame(tag.data() + pos, frame_size, metadata);
-        }
-        pos += frame_size;
-    }
-}
-
-void read_mp3_id3v2_replaygain(const std::filesystem::path& path,
-                               ReplayGainMetadata& metadata) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return;
-    uint8_t header[10] = {};
-    in.read(reinterpret_cast<char*>(header), sizeof(header));
-    if (in.gcount() != sizeof(header) ||
-        header[0] != 'I' || header[1] != 'D' || header[2] != '3') {
-        return;
-    }
-    uint32_t tag_size = read_syncsafe32(header + 6);
-    size_t total_size = static_cast<size_t>(tag_size) + sizeof(header);
-    if (total_size > kMaxReplayGainTagBytes) return;
-    std::vector<uint8_t> tag(total_size);
-    std::memcpy(tag.data(), header, sizeof(header));
-    in.read(reinterpret_cast<char*>(tag.data() + sizeof(header)), tag_size);
-    if (static_cast<size_t>(in.gcount()) != tag_size) return;
-    parse_id3v2_tag(tag, metadata);
-}
-
-void read_mp3_apev2_replaygain(const std::filesystem::path& path,
-                               ReplayGainMetadata& metadata) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return;
-    in.seekg(0, std::ios::end);
-    std::streamoff file_size = in.tellg();
-    if (file_size < 32) return;
-    in.seekg(file_size - 32, std::ios::beg);
-    uint8_t footer[32] = {};
-    in.read(reinterpret_cast<char*>(footer), sizeof(footer));
-    if (in.gcount() != sizeof(footer) ||
-        std::memcmp(footer, "APETAGEX", 8) != 0) {
-        return;
-    }
-    uint32_t tag_size = read_le32(footer + 12);
-    uint32_t item_count = read_le32(footer + 16);
-    if (tag_size < 32 || tag_size > kMaxReplayGainTagBytes ||
-        item_count > 1024 || static_cast<std::streamoff>(tag_size) > file_size) {
-        return;
-    }
-    std::vector<uint8_t> tag(tag_size);
-    in.seekg(file_size - static_cast<std::streamoff>(tag_size), std::ios::beg);
-    in.read(reinterpret_cast<char*>(tag.data()), tag.size());
-    if (static_cast<size_t>(in.gcount()) != tag.size()) return;
-
-    size_t pos = 0;
-    if (tag.size() >= 32 && std::memcmp(tag.data(), "APETAGEX", 8) == 0) {
-        pos = 32;
-    }
-    for (uint32_t item = 0; item < item_count && pos + 8 < tag.size(); ++item) {
-        uint32_t value_size = read_le32(tag.data() + pos);
-        uint32_t flags = read_le32(tag.data() + pos + 4);
-        pos += 8;
-        size_t key_start = pos;
-        while (pos < tag.size() && tag[pos] != 0) ++pos;
-        if (pos >= tag.size()) break;
-        std::string key(reinterpret_cast<const char*>(tag.data() + key_start),
-                        pos - key_start);
-        ++pos;
-        if (value_size > tag.size() - pos) break;
-        bool text_item = ((flags >> 1) & 0x3) == 0;
-        if (text_item) {
-            std::string value(reinterpret_cast<const char*>(tag.data() + pos),
-                              value_size);
-            store_replaygain_tag(metadata, key, value);
-        }
-        pos += value_size;
-    }
-}
-
-void read_flac_replaygain(const std::filesystem::path& path,
-                          ReplayGainMetadata& metadata) {
-    auto on_meta = [](void* user, ma_dr_flac_metadata* meta) {
-        if (!user || !meta ||
-            meta->type != MA_DR_FLAC_METADATA_BLOCK_TYPE_VORBIS_COMMENT) {
-            return;
-        }
-        auto* out = static_cast<ReplayGainMetadata*>(user);
-        ma_dr_flac_vorbis_comment_iterator iter;
-        ma_dr_flac_init_vorbis_comment_iterator(
-            &iter,
-            meta->data.vorbis_comment.commentCount,
-            meta->data.vorbis_comment.pComments);
-        ma_uint32 length = 0;
-        while (const char* comment =
-                   ma_dr_flac_next_vorbis_comment(&iter, &length)) {
-            store_replaygain_comment(*out, std::string_view(comment, length));
-        }
-    };
-
-    ma_dr_flac* flac = ma_dr_flac_open_file_with_metadata_w(
-        path.wstring().c_str(), on_meta, &metadata, nullptr);
-    if (flac) ma_dr_flac_close(flac);
-}
-
-ReplayGainChoice choose_replaygain(const ReplayGainMetadata& metadata) {
-    ReplayGainChoice choice;
-    if (metadata.has_track_gain) {
-        choice.found = true;
-        choice.used_track = true;
-        choice.gain_db = metadata.track_gain_db;
-        if (metadata.has_track_peak) choice.peak = metadata.track_peak;
-    } else if (metadata.has_album_gain) {
-        choice.found = true;
-        choice.used_track = false;
-        choice.gain_db = metadata.album_gain_db;
-        if (metadata.has_album_peak) choice.peak = metadata.album_peak;
-    }
-    if (!choice.found) return choice;
-
-    choice.linear_gain = std::pow(10.0f, choice.gain_db / 20.0f);
-    if (!std::isfinite(choice.linear_gain)) {
-        choice.linear_gain = 1.0f;
-    }
-    choice.linear_gain = std::min(choice.linear_gain, 1.0f);
-    if (choice.peak > 1.0f && std::isfinite(choice.peak)) {
-        choice.linear_gain = std::min(choice.linear_gain, 1.0f / choice.peak);
-    }
-    choice.linear_gain = std::clamp(choice.linear_gain, 0.0f, 1.0f);
-    return choice;
-}
-
-ReplayGainChoice read_replaygain_metadata(const std::filesystem::path& path) {
-    ReplayGainMetadata metadata;
-    std::string ext = lower_ext(path);
-    if (ext == "flac") {
-        read_flac_replaygain(path, metadata);
-    } else if (ext == "mp3") {
-        read_mp3_id3v2_replaygain(path, metadata);
-        read_mp3_apev2_replaygain(path, metadata);
-    }
-    return choose_replaygain(metadata);
 }
 
 bool file_is_all_zero(const std::filesystem::path& path, bool& read_ok) {
@@ -631,7 +331,9 @@ LocalFileSource::~LocalFileSource() {
 
 void LocalFileSource::start() {
     if (running_.exchange(true)) return;
-    worker_ = std::thread(&LocalFileSource::worker_thread_fn, this);
+    worker_ = std::thread([this] {
+        guards::localFiles.run([this] { worker_thread_fn(); });
+    });
 }
 
 void LocalFileSource::shutdown() {
@@ -727,10 +429,8 @@ void LocalFileSource::set_pcm_enabled(bool enabled) {
     pcm_enabled_.store(enabled, std::memory_order_release);
 }
 
-void LocalFileSource::set_volume_normalization(bool enabled) {
-    std::lock_guard lock(mtx_);
-    volume_normalization_ = enabled;
-}
+// Local files are played at their own level in this edition.
+void LocalFileSource::set_volume_normalization(bool) {}
 
 void LocalFileSource::set_equalizer(bool enabled,
                                     const std::array<float, 5>& bands_db) {
@@ -1080,7 +780,6 @@ void LocalFileSource::worker_thread_fn() {
             {
                 std::lock_guard lock(mtx_);
                 gain = volume_gain_;
-                if (volume_normalization_) gain *= replaygain_gain_;
             }
             if (!feed_pcm_(scratch.data(), static_cast<size_t>(frames_read), gain)) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -1176,19 +875,6 @@ bool LocalFileSource::open_track_locked(size_t index) {
     current_track_.duration_ms = decoder_->duration_ms;
     position_ms_ = 0;
     error_.clear();
-    ReplayGainChoice replaygain = read_replaygain_metadata(path);
-    replaygain_gain_ = replaygain.found ? replaygain.linear_gain : 1.0f;
-#if defined(SPOTIFY_RADIO_DIAG)
-    if (replaygain.found) {
-        log::info("[local] replaygain "
-                  + std::string(replaygain.used_track ? "track" : "album")
-                  + " gain_db=" + std::to_string(replaygain.gain_db)
-                  + " peak=" + std::to_string(replaygain.peak)
-                  + " linear=" + std::to_string(replaygain_gain_));
-    } else {
-        log::info("[local] replaygain none");
-    }
-#endif
     rebuild_equalizer_locked();
     log::info("[local] now playing " + path_to_utf8(path));
     rebuild_autoplay_queue_locked();
@@ -1322,7 +1008,6 @@ void LocalFileSource::close_decoder_locked() {
     decoder_->mf_pending.clear();
     decoder_->mf_pending_pos = 0;
     decoder_->mf_frames_read = 0;
-    replaygain_gain_ = 1.0f;
 }
 
 bool LocalFileSource::decoder_is_open_locked() const {
