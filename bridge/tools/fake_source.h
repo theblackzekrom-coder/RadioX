@@ -5,6 +5,8 @@
 
 #include "../src/audio_source.h"
 
+#include <Windows.h>
+
 #include <chrono>
 #include <mutex>
 #include <string>
@@ -25,6 +27,15 @@ public:
         bridge::SourceTrack track;
         track.uri = "fake:" + std::to_string(number_);
         track.title = "Track " + std::to_string(number_);
+        // For looking at how a client draws other scripts.
+        wchar_t wide[256] = {};
+        const DWORD n = ::GetEnvironmentVariableW(L"RADIOX_FAKE_TITLE", wide, 256);
+        if (n > 0 && n < 256) {
+            char utf8[1024] = {};
+            if (::WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8, 1024, nullptr, nullptr)) {
+                track.title = utf8;
+            }
+        }
         track.artist = "Scripted player";
         track.duration_ms = 180000;
         return track;

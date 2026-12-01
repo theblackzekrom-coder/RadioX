@@ -1,0 +1,400 @@
+// RadioX Companion's one window.
+import { Button, ComboBox, LineEdit, ScrollView, Slider, Switch, Palette } from "std-widgets.slint";
+
+export struct AppEntry { exe: string, label: string, detail: string }
+export struct Emitter { id: string, name: string, level: int, muted: bool, activity: float }
+
+global Theme {
+    out property <color> night: #10071c;
+    out property <color> surface: #1d0f30;
+    out property <color> line: #3a2356;
+    out property <color> pink: #ff2a7f;
+    out property <color> orange: #ff7a1a;
+    out property <color> yellow: #ffc31f;
+    out property <color> text: #ffffff;
+    out property <color> soft: #c3b3d8;
+}
+
+component Heading inherits Text { color: Theme.yellow; font-size: 13px; font-weight: 700; }
+component Note inherits Text { color: Theme.soft; font-size: 11px; wrap: word-wrap; }
+component Label inherits Text { color: Theme.text; font-size: 13px; vertical-alignment: center; }
+
+// A flat button that shows whether it is the chosen one.
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> chosen;
+    in property <bool> usable: true;
+    callback clicked;
+    min-height: detail == "" ? 32px : 42px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: chosen ? Theme.pink : focus.has-focus ? Theme.yellow : Theme.line;
+    background: chosen ? #3d1647 : touch.has-hover ? #2a1744 : Theme.surface;
+    opacity: usable ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if usable { clicked(); } }
+    VerticalLayout {
+        padding-left: 10px; padding-right: 10px; alignment: center;
+        Text { text: root.text; color: Theme.text; font-size: 12px; font-weight: 600;
+               horizontal-alignment: center; overflow: elide; }
+        if root.detail != "": Text { text: root.detail; color: Theme.soft; font-size: 10px;
+               horizontal-alignment: center; overflow: elide; }
+    }
+    touch := TouchArea { clicked => { if root.usable { root.clicked(); } } }
+    focus := FocusScope {
+        width: 0;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") && root.usable { root.clicked(); return accept; }
+            reject
+        }
+    }
+}
+
+component Setting inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 8px;
+    Label { text: root.label; horizontal-stretch: 1; wrap: word-wrap; }
+    @children
+}
+
+component SliderSetting inherits VerticalLayout {
+    in property <string> label;
+    in property <string> unit;
+    in property <float> minimum;
+    in property <float> maximum: 100;
+    in-out property <float> value;
+    callback done(float);
+    HorizontalLayout {
+        Label { text: root.label; horizontal-stretch: 1; }
+        Label { text: round(root.value) + root.unit; color: Theme.soft; }
+    }
+    Slider {
+        minimum: root.minimum; maximum: root.maximum; value <=> root.value;
+        released(v) => { root.done(v); }
+    }
+}
+
+component Page inherits ScrollView {
+    VerticalLayout {
+        padding: 14px; spacing: 10px; alignment: start;
+        @children
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "RadioX Companion";
+    icon: @image-url("../../docs/branding/icon-256.png");
+    preferred-width: 420px; preferred-height: 600px;
+    min-width: 360px; min-height: 460px;
+    background: Theme.night;
+
+    in-out property <int> page;
+    in property <bool> connected;
+    in property <string> message;
+
+    // Now playing
+    in property <string> track-title;
+    in property <string> track-artist;
+    in property <string> source-line;
+    in property <string> source-id;
+    in property <bool> playing;
+    in property <bool> can-control;
+    in property <bool> has-progress;
+    in property <float> progress;
+    in property <string> elapsed;
+    in property <string> total;
+    in property <image> art;
+    in property <bool> has-art;
+    in property <string> app-target;
+    in property <[AppEntry]> apps;
+    in property <[AppEntry]> favorites;
+    callback transport(string);
+    callback pick-source(string);
+    callback pick-app(string);
+
+    // Skip controls
+    in property <[string]> buttons;
+    in-out property <int> pad-mode;
+    in-out property <int> pad-button;
+    in-out property <int> pad-modifier;
+    in-out property <int> pad-next;
+    in-out property <int> pad-previous;
+    in-out property <string> key-next;
+    in-out property <string> key-previous;
+    in-out property <string> panic-key;
+    in-out property <bool> media-keys;
+    in-out property <bool> sound;
+    in-out property <float> sound-volume;
+    in property <[string]> warnings;
+    callback skip-set(string, string);
+
+    // Car Audio
+    in-out property <bool> rattle-on;
+    in-out property <bool> shake;
+    in-out property <float> deadening;
+    in property <string> camera-mode;
+    in property <string> camera-text;
+    in property <string> car-name;
+    in property <string> car-detail;
+    in property <bool> car-known;
+    in property <bool> car-saved;
+    in-out property <float> looseness;
+    in property <[Emitter]> emitters;
+    in property <[float]> meters;
+    in property <string> data-out;
+    in property <bool> testing;
+    callback car-set(string, string);
+    callback emitter-set(string, string, string);
+    callback car-test;
+
+    // HUD
+    in-out property <int> hud-mode;
+    in-out property <int> hud-position;
+    in-out property <float> hud-seconds: 6;
+    in-out property <float> hud-scale: 100;
+    in-out property <float> hud-opacity: 90;
+    in-out property <float> hud-x;
+    in-out property <float> hud-y;
+    in-out property <string> hud-accent;
+    in-out property <bool> hud-art;
+    callback hud-set(string, string);
+    callback hud-preview;
+
+    // Safety and the app itself
+    in property <string> version;
+    in-out property <bool> safe-mode;
+    in property <string> safe-text;
+    in-out property <bool> lan-on;
+    in property <string> lan-detail;
+    in property <string> problems;
+    in-out property <bool> close-to-tray;
+    in-out property <bool> start-with-game;
+    in-out property <bool> start-with-windows;
+    callback safe-set(bool);
+    callback lan-set(bool);
+    callback export-bundle;
+    callback open-dashboard;
+    callback app-set(string, bool);
+    callback page-changed(int);
+
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 10px; padding-bottom: 4px; spacing: 6px;
+            Image { source: @image-url("../../docs/branding/icon-256.png"); width: 30px; height: 30px; }
+            for name[index] in ["Now", "Skip", "Car", "HUD", "Safety"]: Choice {
+                text: name; chosen: root.page == index; horizontal-stretch: 1;
+                clicked => { root.page = index; root.page-changed(index); }
+            }
+        }
+        Rectangle { height: 3px;
+            background: @linear-gradient(90deg, #ff0f7b 0%, #ff7a1a 60%, #ffc31f 100%); }
+
+        if !root.connected && root.page != 4: Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center; padding: 30px; spacing: 10px;
+                Image { source: @image-url("../../docs/branding/icon-256.png"); height: 84px; }
+                Text { text: "Game not running"; color: Theme.text; font-size: 20px;
+                       font-weight: 700; horizontal-alignment: center; }
+                Note { text: "Waiting for RadioX. Start Forza Horizon with the mod installed; this connects by itself.";
+                       horizontal-alignment: center; }
+            }
+        }
+
+        if root.connected && root.page == 0: Page {
+            Rectangle {
+                height: 150px;
+                if root.has-art: Image { source: root.art; width: 150px; height: 150px; image-fit: contain; }
+                if !root.has-art: Rectangle {
+                    width: 150px; height: 150px; border-radius: 14px; background: Theme.surface;
+                    Image { source: @image-url("../../docs/branding/icon-256.png"); width: 80px; height: 80px; }
+                }
+            }
+            Text { text: root.track-title == "" ? "Nothing playing" : root.track-title; color: Theme.text;
+                   font-size: 18px; font-weight: 700; horizontal-alignment: center; overflow: elide; }
+            Text { text: root.track-artist; color: Theme.soft; font-size: 13px;
+                   horizontal-alignment: center; overflow: elide; }
+            Note { text: root.source-line; horizontal-alignment: center; }
+            if root.has-progress: HorizontalLayout {
+                spacing: 8px;
+                Note { text: root.elapsed; vertical-alignment: center; }
+                Rectangle {
+                    horizontal-stretch: 1; height: 5px; y: (parent.height - self.height) / 2;
+                    background: Theme.line; border-radius: 3px;
+                    Rectangle { x: 0; width: parent.width * root.progress; border-radius: 3px;
+                                background: Theme.pink; }
+                }
+                Note { text: root.total; vertical-alignment: center; }
+            }
+            HorizontalLayout {
+                alignment: center; spacing: 14px;
+                Choice { text: "Prev"; width: 86px; height: 56px; usable: root.can-control;
+                         clicked => { root.transport("previous"); } }
+                Choice { text: root.playing ? "Pause" : "Play"; width: 110px; height: 56px; chosen: true;
+                         usable: root.can-control; clicked => { root.transport("toggle"); } }
+                Choice { text: "Next"; width: 86px; height: 56px; usable: root.can-control;
+                         clicked => { root.transport("next"); } }
+            }
+            Heading { text: "Source"; }
+            HorizontalLayout {
+                spacing: 6px;
+                Choice { text: "Any app"; chosen: root.source-id == "app"; clicked => { root.pick-source("app"); } }
+                Choice { text: "Spotify Connect"; chosen: root.source-id == "spotify"; clicked => { root.pick-source("spotify"); } }
+                Choice { text: "AirPlay"; chosen: root.source-id == "airplay"; clicked => { root.pick-source("airplay"); } }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Choice { text: "Local files"; chosen: root.source-id == "local"; clicked => { root.pick-source("local"); } }
+                Choice { text: "Internet radio"; chosen: root.source-id == "radio"; clicked => { root.pick-source("radio"); } }
+                Choice { text: "Game audio"; chosen: root.source-id == "vanilla"; clicked => { root.pick-source("vanilla"); } }
+            }
+            if root.source-id == "spotify": Note { text: "Spotify streams straight into the game, so there is no double audio (unlike capturing the Spotify app)."; }
+            if root.source-id == "local" || root.source-id == "radio": Note { text: "Choose files and stations in the full dashboard."; }
+            if root.source-id == "app": VerticalLayout {
+                spacing: 6px;
+                Choice { text: "Auto"; detail: "follow what's playing, favourites first";
+                         chosen: root.app-target == "auto"; clicked => { root.pick-app("auto"); } }
+                if root.favorites.length > 0: Note { text: "Favourites (Auto prefers these, in this order)"; }
+                for entry in root.favorites: Choice { text: entry.label;
+                         chosen: root.app-target == entry.exe; clicked => { root.pick-app(entry.exe); } }
+                Note { text: "Apps using audio now"; }
+                for entry in root.apps: Choice { text: entry.label; detail: entry.detail;
+                         chosen: root.app-target == entry.exe; clicked => { root.pick-app(entry.exe); } }
+                Choice { text: "All PC audio except the game"; detail: "includes notifications and voice chat";
+                         chosen: root.app-target == "*"; clicked => { root.pick-app("*"); } }
+                Note { text: "Change the favourites in the full dashboard."; }
+            }
+        }
+
+        if root.connected && root.page == 1: Page {
+            Heading { text: "Controller"; }
+            Setting { label: "Skip with";
+                ComboBox { width: 190px; model: ["One button", "Two buttons", "Off"];
+                    current-index <=> root.pad-mode;
+                    selected => { root.skip-set("padMode", ["single", "chord", "off"][root.pad-mode]); } } }
+            if root.pad-mode == 0: Setting { label: "Button";
+                ComboBox { width: 190px; model: root.buttons; current-index <=> root.pad-button;
+                    selected(v) => { root.skip-set("padButton", v); } } }
+            if root.pad-mode == 0: Note { text: "Tap for next. Hold half a second, then let go, for previous. Unbind Forza Link in FH5's controller settings so D-pad Left only skips (menu path not verified)."; }
+            if root.pad-mode == 1: Setting { label: "Hold";
+                ComboBox { width: 190px; model: root.buttons; current-index <=> root.pad-modifier;
+                    selected(v) => { root.skip-set("padModifier", v); } } }
+            if root.pad-mode == 1: Setting { label: "Next: tap";
+                ComboBox { width: 190px; model: root.buttons; current-index <=> root.pad-next;
+                    selected(v) => { root.skip-set("padNext", v); } } }
+            if root.pad-mode == 1: Setting { label: "Previous: tap";
+                ComboBox { width: 190px; model: root.buttons; current-index <=> root.pad-previous;
+                    selected(v) => { root.skip-set("padPrevious", v); } } }
+            for warning in root.warnings: Text { text: warning; color: Theme.orange; font-size: 11px; wrap: word-wrap; }
+            Note { text: "Conflict-free: in Steam Input, map back paddles to the hotkeys below, then choose Off."; }
+            Heading { text: "Keyboard (press Enter to save)"; }
+            Setting { label: "Next"; LineEdit { width: 190px; text <=> root.key-next; accepted(v) => { root.skip-set("keyNext", v); } } }
+            Setting { label: "Previous"; LineEdit { width: 190px; text <=> root.key-previous; accepted(v) => { root.skip-set("keyPrevious", v); } } }
+            Setting { label: "Safe mode"; LineEdit { width: 190px; text <=> root.panic-key; accepted(v) => { root.skip-set("panicKey", v); } } }
+            Setting { label: "Media keys"; Switch { checked <=> root.media-keys; toggled => { root.skip-set("mediaKeys", self.checked ? "true" : "false"); } } }
+            Heading { text: "Confirmation sound"; }
+            Setting { label: "Play a sound after skipping"; Switch { checked <=> root.sound; toggled => { root.skip-set("sound", self.checked ? "true" : "false"); } } }
+            SliderSetting { label: "Volume"; unit: "%"; value <=> root.sound-volume; done(v) => { root.skip-set("soundVolume", "" + round(v)); } }
+        }
+
+        if root.connected && root.page == 2: Page {
+            Setting { label: "Bass rattle"; Switch { checked <=> root.rattle-on; toggled => { root.car-set("enabled", self.checked ? "true" : "false"); } } }
+            SliderSetting { label: "Sound deadening"; unit: "%"; value <=> root.deadening; done(v) => { root.car-set("deadening", "" + round(v)); } }
+            Heading { text: "Camera mix"; }
+            HorizontalLayout { spacing: 6px;
+                Choice { text: "Auto"; chosen: root.camera-mode == "auto"; clicked => { root.car-set("camera", "auto"); } }
+                Choice { text: "Interior"; chosen: root.camera-mode == "interior"; clicked => { root.car-set("camera", "interior"); } }
+                Choice { text: "Exterior"; chosen: root.camera-mode == "exterior"; clicked => { root.car-set("camera", "exterior"); } }
+            }
+            Note { text: root.camera-text; }
+            Heading { text: root.car-known ? root.car-name : "No car detected yet"; }
+            if root.car-known: Note { text: root.car-detail; }
+            if root.car-known: SliderSetting { label: "This car's looseness"; unit: "%"; minimum: 10; maximum: 200; value <=> root.looseness; done(v) => { root.car-set("carLooseness", "" + round(v)); } }
+            if root.car-known && root.car-saved: Choice { text: "Back to automatic"; clicked => { root.car-set("carLooseness", "null"); } }
+            Heading { text: "Data Out"; }
+            Note { text: root.data-out; }
+            Heading { text: "Emitters"; }
+            for emitter[index] in root.emitters: VerticalLayout {
+                HorizontalLayout { spacing: 8px;
+                    Choice { text: emitter.muted ? "Off" : "On"; width: 44px; chosen: !emitter.muted;
+                             clicked => { root.emitter-set(emitter.id, "muted", emitter.muted ? "false" : "true"); } }
+                    VerticalLayout { horizontal-stretch: 1;
+                        HorizontalLayout {
+                            Label { text: emitter.name; horizontal-stretch: 1; }
+                            Label { text: emitter.level + "%"; color: Theme.soft; }
+                        }
+                        Slider { minimum: 0; maximum: 200; value: emitter.level;
+                                 released(v) => { root.emitter-set(emitter.id, "level", "" + round(v)); } }
+                        Rectangle { height: 4px; background: Theme.line; border-radius: 2px;
+                            Rectangle { x: 0; border-radius: 2px; background: Theme.pink;
+                                width: index < root.meters.length ? parent.width * root.meters[index] : 0px; } }
+                    }
+                }
+            }
+            Choice { text: root.testing ? "Sweeping..." : "Test rattle sweep"; height: 38px; usable: !root.testing; clicked => { root.car-test(); } }
+            Setting { label: "Screen shake (needs ReShade)"; Switch { checked <=> root.shake; toggled => { root.car-set("shake", self.checked ? "true" : "false"); } } }
+        }
+
+        if root.connected && root.page == 3: Page {
+            Heading { text: "Now Playing on screen"; }
+            Setting { label: "Show"; ComboBox { width: 200px; model: ["Off", "On track change", "Always"]; current-index <=> root.hud-mode;
+                selected => { root.hud-set("mode", ["off", "change", "always"][root.hud-mode]); } } }
+            Setting { label: "Position"; ComboBox { width: 200px;
+                model: ["Left of the speedometer", "Bottom right", "Bottom centre", "Bottom left", "Top right", "Top centre", "Top left"];
+                current-index <=> root.hud-position;
+                selected => { root.hud-set("position", ["speedometer", "bottom-right", "bottom-center", "bottom-left", "top-right", "top-center", "top-left"][root.hud-position]); } } }
+            if root.hud-mode == 1: SliderSetting { label: "Show for"; unit: " s"; minimum: 2; maximum: 30; value <=> root.hud-seconds; done(v) => { root.hud-set("seconds", "" + round(v)); } }
+            SliderSetting { label: "Size"; unit: "%"; minimum: 50; maximum: 200; value <=> root.hud-scale; done(v) => { root.hud-set("scale", "" + round(v)); } }
+            SliderSetting { label: "Opacity"; unit: "%"; minimum: 20; maximum: 100; value <=> root.hud-opacity; done(v) => { root.hud-set("opacity", "" + round(v)); } }
+            SliderSetting { label: "Move right"; minimum: -1000; maximum: 1000; value <=> root.hud-x; done(v) => { root.hud-set("offsetX", "" + round(v)); } }
+            SliderSetting { label: "Move down"; minimum: -1000; maximum: 1000; value <=> root.hud-y; done(v) => { root.hud-set("offsetY", "" + round(v)); } }
+            Label { text: "Accent colour"; }
+            HorizontalLayout { spacing: 6px;
+                for swatch in [{ code: "#ff2a7f", colour: #ff2a7f }, { code: "#ff7a1a", colour: #ff7a1a },
+                               { code: "#ffc31f", colour: #ffc31f }, { code: "#22d3ee", colour: #22d3ee },
+                               { code: "#ffffff", colour: #ffffff }]: Rectangle {
+                    height: 30px; border-radius: 8px; background: swatch.colour;
+                    border-width: root.hud-accent == swatch.code ? 3px : 0px; border-color: #7f5af0;
+                    accessible-role: button; accessible-label: "Accent " + swatch.code;
+                    TouchArea { clicked => { root.hud-set("accent", swatch.code); } }
+                }
+            }
+            Setting { label: "Hex"; LineEdit { width: 120px; text <=> root.hud-accent; accepted(v) => { root.hud-set("accent", v); } } }
+            Setting { label: "Album art"; Switch { checked <=> root.hud-art; toggled => { root.hud-set("art", self.checked ? "true" : "false"); } } }
+            Choice { text: "Preview for 10 seconds"; height: 40px; chosen: true; clicked => { root.hud-preview(); } }
+            Note { text: "Hidden in menus and when not driving (needs Data Out), on other stations and in safe mode. Not visible over exclusive full screen."; }
+        }
+
+        if root.page == 4: Page {
+            if root.connected: Heading { text: root.version; }
+            if root.connected: Setting { label: "Safe mode (rattle, shake and input off)";
+                Switch { checked <=> root.safe-mode; toggled => { root.safe-set(self.checked); } } }
+            if root.connected && root.safe-text != "": Text { text: root.safe-text; color: Theme.orange; font-size: 12px; wrap: word-wrap; }
+            if root.connected && root.safe-mode: Choice { text: "Leave safe mode"; height: 36px; chosen: true; clicked => { root.safe-set(false); } }
+            if root.connected && root.problems != "": Text { text: root.problems; color: Theme.orange; font-size: 12px; wrap: word-wrap; }
+            if root.connected: Heading { text: "Phone and other devices"; }
+            if root.connected: Setting { label: "Allow LAN access"; Switch { checked <=> root.lan-on; toggled => { root.lan-set(self.checked); } } }
+            if root.connected: Text { text: root.lan-detail; color: Theme.soft; font-size: 12px; wrap: word-wrap; }
+            if root.connected: Choice { text: "Export debug bundle..."; height: 36px; clicked => { root.export-bundle(); } }
+            Heading { text: "This app"; }
+            Setting { label: "Closing the window keeps it in the tray"; Switch { checked <=> root.close-to-tray; toggled => { root.app-set("closeToTray", self.checked); } } }
+            Setting { label: "Start with the game"; Switch { checked <=> root.start-with-game; toggled => { root.app-set("startWithGame", self.checked); } } }
+            Note { text: "Watches for the game every few seconds: shows when it starts and exits when it closes. The app must already be running, so combine it with Start with Windows, which keeps it waiting in the tray instead."; }
+            Setting { label: "Start with Windows"; Switch { checked <=> root.start-with-windows; toggled => { root.app-set("startWithWindows", self.checked); } } }
+        }
+
+        if root.message != "": Rectangle {
+            background: #3d1647; height: note.preferred-height + 12px;
+            note := Text { x: 12px; y: 6px; width: parent.width - 24px; text: root.message; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            padding: 8px; spacing: 8px;
+            Note { text: root.connected ? "Connected" : "Not connected"; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { text: "Open full dashboard"; enabled: root.connected; clicked => { root.open-dashboard(); } }
+        }
+    }
+}

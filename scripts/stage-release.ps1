@@ -4,13 +4,15 @@
 #
 #   version.dll
 #   radiox\          dashboard, languages, car table, licenses
+#   radiox\app\RadioX.exe   the companion app (optional to run)
 #   optional\bass-shake\    ReShade add-on and shader; copied by hand if wanted
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $dll = Join-Path $Root 'bridge\bin\version.dll'
 $ui = Join-Path $Root 'bridge\ui\dist'
 $addon = Join-Path $Root 'reshade\bin\RadioXRattle.addon64'
-foreach ($required in $dll, (Join-Path $ui 'index.html'), $addon) {
+$app = Join-Path $Root 'companion\target\release\RadioX.exe'
+foreach ($required in $dll, (Join-Path $ui 'index.html'), $addon, $app) {
     if (-not (Test-Path $required)) { throw "Missing build output: $required" }
 }
 
@@ -24,6 +26,8 @@ $shake = Join-Path $stage 'optional\bass-shake'
 New-Item -ItemType Directory -Force (Join-Path $mod 'ui'), $licenses, $shake | Out-Null
 
 Copy-Item $dll $stage
+New-Item -ItemType Directory -Force (Join-Path $mod 'app') | Out-Null
+Copy-Item $app (Join-Path $mod 'app')
 Copy-Item -Recurse $ui (Join-Path $mod 'ui\dist')
 Copy-Item -Recurse (Join-Path $Root 'bridge\locales') (Join-Path $mod 'locales')
 Copy-Item -Recurse (Join-Path $Root 'bridge\logos') (Join-Path $mod 'logos')
@@ -42,7 +46,9 @@ $source = @(
 foreach ($library in $VersionInfo.libraries.PSObject.Properties) {
     $source += "  https://github.com/matkhl/$($library.Name) at commit $($library.Value)"
 }
-$source += '', 'The release page also attaches source archives of both libraries.'
+$source += '', 'The release page also attaches source archives of both libraries.',
+    'RadioX.exe is built from companion/ with the crate versions in Cargo.lock',
+    '(sources on crates.io); see rust-crates.txt.'
 Set-Content -Encoding utf8 (Join-Path $licenses 'SOURCE.txt') $source
 
 # Folder for the user's optional rattle samples.

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0-rc1",
+  "version": "1.0.0-rc2",
   "name": "RadioX",
   "slug": "radiox",
   "description": "Play any music app through the Forza Horizon radio: one-button skip, bass rattle, phone dashboard. Single-player only. Forked from matkhl/FH6-Spotify-Radio.",

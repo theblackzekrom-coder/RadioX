@@ -52,3 +52,4 @@ Desktop.ini
 .DS_Store
 reshade/bin/
 /local.paths.json
+/companion/target*/

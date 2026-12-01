@@ -49,6 +49,38 @@ foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app', 'hud_live') {
     }
 }
 
+# The companion app: unit and client tests, no lint warnings, licenses, and
+# memory and processor use over two minutes.
+Invoke-Test 'app-tests' {
+    Push-Location (Join-Path $Root 'companion')
+    try {
+        & cargo test --release --locked 2>&1 | ForEach-Object {
+            if ("$_" -match '^test (.*) \.\.\. ok$') { "pass  $($Matches[1])" }
+            elseif ("$_" -match '^test (.*) \.\.\. FAILED$') { "FAIL  $($Matches[1])" }
+            else { "$_" }
+        }
+    } finally { Pop-Location }
+}
+Invoke-Test 'app-lint' {
+    Push-Location (Join-Path $Root 'companion')
+    try {
+        & cargo clippy --release --locked --all-targets -- -D warnings 2>&1 | ForEach-Object { "$_" }
+        if ($LASTEXITCODE -eq 0) { 'pass  cargo clippy: no warnings' } else { 'FAIL  cargo clippy' }
+        $code = $LASTEXITCODE
+        & cargo fmt --check 2>&1 | ForEach-Object { "$_" }
+        if ($LASTEXITCODE -eq 0) { 'pass  cargo fmt' } else { 'FAIL  cargo fmt'; $code = 1 }
+        & python -I (Join-Path $Root 'scripts\gen-rust-licenses.py') --check 2>&1 |
+            ForEach-Object { "$_" }
+        if ($LASTEXITCODE -eq 0) { 'pass  Rust licenses listed and compatible' }
+        else { 'FAIL  Rust license list'; $code = 1 }
+        cmd /c "exit $code"
+    } finally { Pop-Location }
+}
+Invoke-Test 'app-resources' {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'tests\app\measure.ps1') `
+        -Seconds 40 -Out (Join-Path $output 'app')
+}
+
 # The built version.dll itself, in a stand-in process in a temporary folder.
 Invoke-Test 'dll-smoke' {
     & node (Join-Path $Root 'tests\dll\smoke.mjs') (Join-Path $output 'dll')
@@ -86,6 +118,7 @@ Invoke-Test 'shader-compile' {
 # Built files that the release ships.
 Invoke-Test 'build-outputs' {
     foreach ($file in 'bridge\bin\version.dll', 'bridge\ui\dist\index.html',
+        'companion\target\release\RadioX.exe',
         'reshade\bin\RadioXRattle.addon64') {
         if (Test-Path (Join-Path $Root $file)) { "pass  $file" } else { "FAIL  $file missing" }
     }
@@ -93,6 +126,11 @@ Invoke-Test 'build-outputs' {
         [IO.File]::ReadAllBytes((Join-Path $Root 'bridge\bin\version.dll')))
     if ($dll.Contains($VersionInfo.version)) { "pass  version.dll carries $($VersionInfo.version)" }
     else { 'FAIL  version.dll does not carry the version from version.json' }
+    $app = (Get-Item (Join-Path $Root 'companion\target\release\RadioX.exe')).VersionInfo
+    if ($app.ProductVersion -eq $VersionInfo.version) { 'pass  RadioX.exe carries the version' }
+    else { "FAIL  RadioX.exe says $($app.ProductVersion)" }
+    $symbols = Join-Path $Root 'companion\target\release\RadioX.pdb'
+    if (Test-Path $symbols) { 'pass  RadioX.pdb kept for debugging' } else { 'FAIL  no RadioX.pdb' }
     $notices = Get-Content -Raw (Join-Path $Root 'THIRD_PARTY_NOTICES.md')
     foreach ($commit in $VersionInfo.libraries.PSObject.Properties) {
         if ($notices.Contains($commit.Value)) { "pass  notices name the $($commit.Name) commit" }

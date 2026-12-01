@@ -1,15 +1,16 @@
 # Builds everything that is shipped or tested.
 #
-#   scripts\build.ps1                 mod, dashboard, test tools, ReShade add-on
-#   scripts\build.ps1 -Only mod,ui    some of: ui, mod, tools, addon
+#   scripts\build.ps1                 mod, dashboard, app, test tools, add-on
+#   scripts\build.ps1 -Only mod,ui    some of: ui, mod, app, tools, addon
 #
 # Needs Visual Studio 2022 C++ build tools (v143), Node.js, the librespotclib
 # and airplayclib Release|x64 builds, and for the add-on the ReShade v6.8.0
 # headers. Clone those beside this repository, name their parent folder in
 # local.paths.json ({"deps": "..\\folder"}) or RADIOX_DEPS, or pass the folders.
+# The companion app needs a stable Rust toolchain (x86_64-pc-windows-msvc).
 param(
-    [ValidateSet('ui', 'mod', 'tools', 'addon')]
-    [string[]]$Only = @('ui', 'mod', 'tools', 'addon'),
+    [ValidateSet('ui', 'mod', 'app', 'tools', 'addon')]
+    [string[]]$Only = @('ui', 'mod', 'app', 'tools', 'addon'),
     [string]$LibrespotcRoot,
     [string]$AirplaycRoot
 )
@@ -30,6 +31,13 @@ if ('mod' -in $Only) {
     $arguments += "/p:LibrespotcRoot=$LibrespotcRoot", "/p:AirplaycRoot=$AirplaycRoot"
     $quoted = $arguments | ForEach-Object { '"' + $_ + '"' }
     Invoke-VcCommand ('msbuild ' + ($quoted -join ' '))
+}
+if ('app' -in $Only) {
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        throw 'Rust is needed for the companion app: install it from https://rustup.rs'
+    }
+    Push-Location (Join-Path $Root 'companion')
+    try { Invoke-Checked cargo build --release --locked } finally { Pop-Location }
 }
 if ('tools' -in $Only) {
     Invoke-VcCommand "`"$Root\bridge\tools\build_rattle_test.cmd`""

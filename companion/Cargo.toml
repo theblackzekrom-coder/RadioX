@@ -1,0 +1,53 @@
+[package]
+name = "radiox-companion"
+version = "0.0.0"          # the shipped version comes from ../version.json
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "RadioX Companion: native Windows remote for the RadioX mod"
+build = "build.rs"
+
+[lib]
+name = "radiox_companion"
+path = "src/lib.rs"
+
+[[bin]]
+name = "RadioX"
+path = "src/main.rs"
+
+[features]
+default = ["renderer-software"]
+renderer-software = ["slint/renderer-software"]
+renderer-femtovg = ["slint/renderer-femtovg"]
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "compat-1-2"] }
+tray-icon = { version = "0.27", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rfd = { version = "0.18", default-features = false }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+    "Win32_System_Registry",
+    "Win32_Security",
+    "Win32_System_ProcessStatus",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_System_LibraryLoader",
+] }
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"            # the panic hook still writes the crash log first
+debug = "line-tables-only" # kept in a separate .pdb, not in the exe
+strip = false

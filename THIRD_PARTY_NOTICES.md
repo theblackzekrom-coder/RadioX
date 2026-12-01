@@ -76,6 +76,14 @@ Inter and Material Symbols fonts from Google Fonts at run time; they are not
 distributed with this project. The images in `bridge/logos` and
 `bridge/ui/public` are upstream's and are distributed with its source.
 
+## Companion app (RadioX.exe)
+
+The app in `companion/` is written in Rust. Its user interface uses
+[Slint](https://slint.dev) 1.19, copyright SixtyFPS GmbH, **under the
+GPL-3.0-only** option of Slint's licenses (`LICENSE`). Every other crate
+compiled into the exe, with its license and license texts, is listed in
+`LICENSES/rust-crates.txt`.
+
 ## Data
 
 `bridge/data/cars.json` (shipped as `radiox/cars.json`) is converted from
