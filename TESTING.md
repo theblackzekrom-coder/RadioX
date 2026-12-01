@@ -1,5 +1,11 @@
 # RadioX in-game test checklist – 1.0.0-rc2
 
+**Already seen working once** (1 December 2026, FH5 Steam, ReShade on, HDR
+display, Tidal): install over spotify-radio from the app, startup without safe
+mode, radio audio, the HUD in Always mode with album art and progress beside the
+speedometer, HUD hidden in the pause menu and on another station, Ctrl+N. Data
+Out was off. Nothing else has been checked in game.
+
 Work top to bottom and stop at the first failure: each step relies on the ones
 above it. Play **offline / single-player** throughout.
 

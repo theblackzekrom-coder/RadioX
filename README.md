@@ -16,7 +16,9 @@ RadioX is an **unofficial fork** of
 ("spotify-radio") by matkhl and contributors. The hard part - putting your own
 audio and track names on the game's Streamer Mode station - is their work. RadioX
 is not the original mod, its author does not support it, and problems belong in
-this repository's issues. Status: **release candidate, not yet tested in game**.
+this repository's issues. Status: **release candidate, only briefly tested in game** (FH5: radio audio,
+the Now Playing HUD, the skip hotkey and installing; see `TESTING.md` for the
+rest).
 
 **Inherited from spotify-radio:** the Streamer Mode audio and track-name hooks,
 Spotify Connect, AirPlay, local files, internet radio, speed-sensitive volume,
