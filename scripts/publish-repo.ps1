@@ -22,9 +22,12 @@ if (-not $gh -or -not (Test-Path $gh)) {
     throw 'GitHub CLI (gh) not found: install it, or set RADIOX_GH to gh.exe.'
 }
 
-function Get-Output([string]$Command) {
+function Get-Output {
+    # No named parameter: git's -C would be taken for it.
+    $command = $args[0]
+    $rest = @($args | Select-Object -Skip 1)
     $ErrorActionPreference = 'Continue'
-    $out = & $Command @args 2>$null
+    $out = & $command @rest 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     ($out -join "`n").Trim()
 }
