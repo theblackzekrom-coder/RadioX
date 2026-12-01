@@ -30,7 +30,7 @@ constexpr uint32_t kDefaultSongStartOffsetSeconds = 30;
 constexpr uint32_t kMinSongStartOffsetSeconds = 3;
 constexpr uint32_t kMaxSongStartOffsetSeconds = 240;
 constexpr const char* kDefaultVolumeNormalization = "on";
-constexpr const char* kDefaultActiveSource = "spotify";
+constexpr const char* kDefaultActiveSource = "app";
 constexpr const char* kDefaultLocale = "en";
 constexpr const char* kDefaultRadioLogoSpotifyVariant = "white";
 constexpr float kMinEqualizerDb = -6.0f;
@@ -317,7 +317,7 @@ void parse_external_app(std::string_view json, const std::string& prefix,
     std::string text;
     if (extract_json_string(json, prefix + "TargetExe", text) &&
         (is_valid_external_target_exe(text) ||
-         (any_app && (text.empty() || text == kAllAudioTarget)))) {
+         (any_app && (text == kAutoTarget || text == kAllAudioTarget)))) {
         out.target_exe = text;
     }
     if (extract_json_string(json, prefix + "MediaSessionId", text) &&
@@ -457,6 +457,45 @@ void append_external_app(std::ostringstream& out, const std::string& prefix,
     out << ",\"" << prefix << "Volume\":" << app.volume_percent;
 }
 
+// Each bad value keeps its default.
+void parse_hud(std::string_view json, hud::Settings& out) {
+    out = {};
+    auto keep = [&out](hud::Settings next) {
+        if (hud::validate(next)) out = std::move(next);
+    };
+    std::string text;
+    auto string = [&](const char* key, std::string hud::Settings::* field) {
+        if (!extract_json_string(json, key, text)) return;
+        hud::Settings next = out;
+        next.*field = text;
+        keep(std::move(next));
+    };
+    string("hudMode", &hud::Settings::mode);
+    string("hudPosition", &hud::Settings::position);
+    string("hudAccent", &hud::Settings::accent);
+    uint32_t number = 0;
+    auto unsigned_value = [&](const char* key, uint32_t hud::Settings::* field) {
+        if (!extract_json_u32(json, key, number)) return;
+        hud::Settings next = out;
+        next.*field = number;
+        keep(std::move(next));
+    };
+    unsigned_value("hudSeconds", &hud::Settings::seconds);
+    unsigned_value("hudScale", &hud::Settings::scale);
+    unsigned_value("hudOpacity", &hud::Settings::opacity);
+    float value = 0;
+    auto signed_value = [&](const char* key, int hud::Settings::* field) {
+        if (!extract_json_float(json, key, value) || !(std::fabs(value) <= 1000.0f)) return;
+        hud::Settings next = out;
+        next.*field = static_cast<int>(value);
+        keep(std::move(next));
+    };
+    signed_value("hudOffsetX", &hud::Settings::offset_x);
+    signed_value("hudOffsetY", &hud::Settings::offset_y);
+    bool art = true;
+    if (extract_json_bool(json, "hudArt", art)) out.art = art;
+}
+
 // Anything but an explicit true leaves access off.
 void parse_lan(std::string_view json, LanOptions& out) {
     bool enabled = false;
@@ -486,8 +525,7 @@ bool is_valid_volume_normalization(std::string_view value) {
 }
 
 bool is_valid_active_source(std::string_view value) {
-    return value == "spotify" || value == "tidal" || value == "ytmusic" ||
-           value == "app" || value == "airplay" || value == "local" || value == "radio" ||
+    return value == "app" || value == "spotify" || value == "airplay" || value == "local" || value == "radio" ||
            value == "vanilla";
 }
 
@@ -541,6 +579,14 @@ bool is_valid_external_target_exe(std::string_view value) {
            lower != "forzahorizon6.exe";
 }
 
+bool is_valid_favorites(std::string_view value) {
+    if (value.size() > 1024) return false;
+    const auto list = split_favorites(value);
+    return std::all_of(list.begin(), list.end(), [](const std::string& exe) {
+        return is_valid_external_target_exe(exe);
+    });
+}
+
 bool is_valid_external_media_session_id(std::string_view value) {
     if (value.size() > 256) return false;
     for (char c : value) {
@@ -550,7 +596,7 @@ bool is_valid_external_media_session_id(std::string_view value) {
 }
 
 bool is_valid_external_app_options(const ExternalAppOptions& value, bool any_app) {
-    const bool open = any_app && (value.target_exe.empty() ||
+    const bool open = any_app && (value.target_exe == kAutoTarget ||
                                   value.target_exe == kAllAudioTarget);
     return (open || is_valid_external_target_exe(value.target_exe)) &&
            is_valid_external_media_session_id(value.media_session_id) &&
@@ -598,7 +644,12 @@ std::string truncate_metadata_text(std::string_view value, bool enabled,
 
 bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     std::string active_source;
+    std::string preset;  // a Tidal or YouTube Music source from an earlier version
     if (extract_json_string(json, "activeSource", active_source)) {
+        if (active_source == "tidal" || active_source == "ytmusic") {
+            preset = active_source;
+            active_source = "app";
+        }
         if (!is_valid_active_source(active_source)) return false;
         out.active_source = active_source;
     } else {
@@ -1085,12 +1136,21 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     } else {
         out.metadata_truncation_length = kDefaultMetadataTruncationLength;
     }
-    parse_external_app(json, "tidal", out.tidal);
-    parse_external_app(json, "ytmusic", out.ytmusic);
     parse_external_app(json, "app", out.app, true);
+    std::string favorites;
+    if (extract_json_string(json, "appFavorites", favorites) &&
+        is_valid_favorites(favorites)) {
+        out.app_favorites = join_favorites(split_favorites(favorites));
+    }
+    // The old preset the player was on becomes Any app pinned to its program.
+    if (!preset.empty()) {
+        out.app = {preset == "tidal" ? "TIDAL.exe" : "brave.exe", "", 100};
+        parse_external_app(json, preset, out.app);
+    }
     parse_camera(json, out.camera);
     parse_skip(json, out.camera, out.skip);
     parse_lan(json, out.lan);
+    parse_hud(json, out.hud);
     return true;
 }
 
@@ -1250,11 +1310,21 @@ std::string options_to_json(const PlaybackOptions& options, bool include_secrets
         << ",\"metadataTruncationLength\":"
         << sanitize_metadata_truncation_length(
             options.metadata_truncation_length);
-    append_external_app(out, "tidal", options.tidal);
-    append_external_app(out, "ytmusic", options.ytmusic);
     append_external_app(out, "app", options.app);
+    out << ",\"appFavorites\":";
+    append_json_string(out, options.app_favorites);
     append_camera(out, options.camera);
     append_skip(out, options.skip);
+    out << ",\"hudMode\":";
+    append_json_string(out, options.hud.mode);
+    out << ",\"hudSeconds\":" << options.hud.seconds << ",\"hudPosition\":";
+    append_json_string(out, options.hud.position);
+    out << ",\"hudOffsetX\":" << options.hud.offset_x
+        << ",\"hudOffsetY\":" << options.hud.offset_y
+        << ",\"hudScale\":" << options.hud.scale
+        << ",\"hudOpacity\":" << options.hud.opacity << ",\"hudAccent\":";
+    append_json_string(out, options.hud.accent);
+    out << ",\"hudArt\":" << (options.hud.art ? "true" : "false");
     out << ",\"lanAccess\":" << (options.lan.enabled ? "true" : "false");
     if (include_secrets) {
         out << ",\"lanPin\":";
@@ -1447,9 +1517,8 @@ bool PlaybackOptionsStore::update(const PlaybackOptions& options, std::string* e
         if (error) *error = "invalid metadataTruncationLength";
         return false;
     }
-    if (!is_valid_external_app_options(options.tidal) ||
-        !is_valid_external_app_options(options.ytmusic) ||
-        !is_valid_external_app_options(options.app, true)) {
+    if (!is_valid_external_app_options(options.app, true) ||
+        !is_valid_favorites(options.app_favorites)) {
         if (error) *error = "invalid external app settings";
         return false;
     }

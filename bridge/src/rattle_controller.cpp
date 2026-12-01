@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -474,6 +475,25 @@ bool Controller::apply_json(const std::string& body, std::string& error) {
         return false;
     }
     return true;
+}
+
+std::string Controller::meters_json() const {
+    const uint64_t last = last_audio_ms_.load(std::memory_order_relaxed);
+    const bool audio = last && ::GetTickCount64() - last < 500;
+    std::string out = "[";
+    for (int i = 0; i < kEmitterCount; ++i) {
+        char value[16];
+        std::snprintf(value, sizeof(value), "%.2f",
+                      audio && enabled() ? engine_.activity(i) : 0.0f);
+        out += (i ? "," : "") + std::string(value);
+    }
+    return out + "]";
+}
+
+int Controller::driving_state() const {
+    std::lock_guard lock(mutex_);
+    if (!telemetry_.received()) return -1;
+    return telemetry_.driving(::GetTickCount64()) ? 1 : 0;
 }
 
 std::string Controller::status_json() const {

@@ -72,6 +72,10 @@
     <ClCompile Include="src\transport.cpp" />
     <ClCompile Include="src\guard.cpp" />
     <ClCompile Include="src\audio_apps.cpp" />
+    <ClCompile Include="src\app_follow.cpp" />
+    <ClCompile Include="src\hud_model.cpp" />
+    <ClCompile Include="src\hud_overlay.cpp" />
+    <ClCompile Include="src\server_live.cpp" />
     <ClCompile Include="src\safety.cpp" />
     <ClCompile Include="src\debug_bundle.cpp" />
     <ClCompile Include="src\lan_access.cpp" />
@@ -109,6 +113,10 @@
     <ClInclude Include="src\transport.h" />
     <ClInclude Include="src\guard.h" />
     <ClInclude Include="src\audio_apps.h" />
+    <ClInclude Include="src\app_follow.h" />
+    <ClInclude Include="src\hud_model.h" />
+    <ClInclude Include="src\hud_overlay.h" />
+    <ClInclude Include="src\server_live.h" />
     <ClInclude Include="src\safety.h" />
     <ClInclude Include="src\debug_bundle.h" />
     <ClInclude Include="src\lan_access.h" />

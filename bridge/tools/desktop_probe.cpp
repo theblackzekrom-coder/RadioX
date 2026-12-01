@@ -1,6 +1,6 @@
-// Runs the Tidal / YouTube Music sources and the dashboard without the game.
+// Runs the Any app source and the dashboard without the game.
 //
-//   desktop_probe [--source tidal|ytmusic|app] [--target app.exe|*]
+//   desktop_probe [--source app] [--target auto|app.exe|*]
 //                 [--seconds N] [--controls] [--serve] [--port N] [--wav out.wav]
 //                 [--dataout N] [--fake] [--mod-dir path] [--keep]
 //
@@ -9,7 +9,7 @@
 // there as in the mod: a run that is killed makes the next --keep run start in
 // safe mode.
 //
-// --fake replaces the Tidal source with a scripted player, so the transport
+// --fake replaces the Any app source with a scripted player, so the transport
 // buttons can be tested without touching any real app.
 //
 // --dataout listens for Forza Data Out packets on 127.0.0.1:N for Car Audio.
@@ -152,7 +152,7 @@ void print_status(bridge::ExternalAppSource& source, MeterSink& sink,
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    std::string id = "tidal";
+    std::string id = "app";
     std::string target;
     std::filesystem::path wav;
     int seconds = 15;
@@ -182,7 +182,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (id != "tidal" && id != "ytmusic" && id != "app") return 2;
+    if (id != "app") return 2;
 
     wchar_t module[MAX_PATH];
     GetModuleFileNameW(nullptr, module, MAX_PATH);
@@ -209,9 +209,7 @@ int main(int argc, char** argv) {
         auto next = options.snapshot();
         next.active_source = id;
         if (!target.empty()) {
-            (id == "tidal"     ? next.tidal
-             : id == "ytmusic" ? next.ytmusic
-                               : next.app).target_exe = target;
+            next.app.target_exe = target;
         }
         std::string error;
         if (!options.update(next, &error)) {
@@ -226,28 +224,24 @@ int main(int argc, char** argv) {
         [&](const int16_t* s, size_t f, float g) { return meter.feed(s, f, g); },
         [&] { return meter.buffered(); },
         [] { return true; }};
-    auto settings = [](const bridge::ExternalAppOptions& app) {
+    auto settings = [](const bridge::PlaybackOptions& o) {
         return bridge::ExternalAppSource::Settings{
-            app.target_exe, app.media_session_id, app.volume_percent};
+            o.app.target_exe, o.app.media_session_id, o.app.volume_percent,
+            o.app_favorites};
     };
-    bridge::ExternalAppSource tidal("tidal", "Tidal", sink,
-                                    settings(options.snapshot().tidal));
-    bridge::ExternalAppSource ytmusic("ytmusic", "YouTube Music", sink,
-                                      settings(options.snapshot().ytmusic));
-    bridge::ExternalAppSource any_app("app", "Any app", sink,
-                                      settings(options.snapshot().app), true);
-    auto& source = id == "tidal" ? tidal : id == "ytmusic" ? ytmusic : any_app;
+    bridge::ExternalAppSource source("app", "Any app", sink,
+                                     settings(options.snapshot()));
 
     bridge::SourceManager sources;
     sources.set_state_store(&store);
     FakeSource scripted;
+    FakeSource spotify_stand_in("spotify", "Spotify Connect");
     if (fake) {
         sources.register_source(scripted);
+        sources.register_source(spotify_stand_in);
     } else {
-        sources.register_source(tidal);
+        sources.register_source(source);
     }
-    sources.register_source(ytmusic);
-    sources.register_source(any_app);
     sources.switch_to(id);
     sources.activate_current_source();
 
@@ -309,9 +303,7 @@ int main(int argc, char** argv) {
             bridge::run_server(
                 cfg, store, options, sources,
                 [&](const bridge::PlaybackOptions& next) {
-                    tidal.configure(settings(next.tidal));
-                    ytmusic.configure(settings(next.ytmusic));
-                    any_app.configure(settings(next.app));
+                    source.configure(settings(next));
                 },
                 [](const std::string&) { return false; }, g_running, &rattle,
                 &transport);
@@ -355,9 +347,7 @@ int main(int argc, char** argv) {
     if (server.joinable()) server.join();
     publisher.join();
     mixer.join();
-    tidal.shutdown();
-    ytmusic.shutdown();
-    any_app.shutdown();
+    source.shutdown();
     bridge::log::shutdown();
     session.end_clean();
     return 0;

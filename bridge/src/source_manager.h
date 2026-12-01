@@ -36,6 +36,10 @@ public:
 
     bool is_playing() const;
     SourceTrack last_track() const;
+    // As the player reports it, without the in-game truncation.
+    SourceTrack full_track() const;
+    // The program "Any app" is playing; empty for other sources.
+    std::string active_app_name() const;
 
     void pause_at_audio_boundary();
     void resume_rewound(uint32_t rewind_ms);

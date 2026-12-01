@@ -48,6 +48,7 @@
 #include "game_profile.h"
 #include "guard.h"
 #include "input_pump.h"
+#include "hud_overlay.h"
 #include "safety.h"
 #include "version_generated.h"
 
@@ -496,19 +497,13 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         },
         [&fmod_inject]() { return fmod_inject.pcm_buffered_bytes(); },
         [&fmod_inject]() { return fmod_inject.pcm_accepting(); }};
-    auto external_settings = [](const bridge::ExternalAppOptions& app) {
+    auto external_settings = [](const bridge::PlaybackOptions& o) {
         return bridge::ExternalAppSource::Settings{
-            app.target_exe, app.media_session_id, app.volume_percent};
+            o.app.target_exe, o.app.media_session_id, o.app.volume_percent,
+            o.app_favorites};
     };
-    bridge::ExternalAppSource tidal_source(
-        "tidal", "Tidal", external_sink,
-        external_settings(options.snapshot().tidal));
-    bridge::ExternalAppSource ytmusic_source(
-        "ytmusic", "YouTube Music", external_sink,
-        external_settings(options.snapshot().ytmusic));
     bridge::ExternalAppSource app_source(
-        "app", "Any app", external_sink,
-        external_settings(options.snapshot().app), true);
+        "app", "Any app", external_sink, external_settings(options.snapshot()));
     bridge::VanillaSource vanilla_source;
     bridge::SourceManager sources;
     sources.set_state_store(&store);
@@ -522,8 +517,6 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         fmod_inject.clear_pcm();
     });
     sources.set_spotify_source(spotify_source);
-    sources.register_source(tidal_source);
-    sources.register_source(ytmusic_source);
     sources.register_source(app_source);
     sources.register_source(airplay_source);
     sources.set_local_source(local_source);
@@ -742,6 +735,37 @@ DWORD WINAPI init_thread_proc(LPVOID) {
             [&] { metadata_pump(injector, sources, options, logo_dir); });
     });
 
+    // The Now Playing strip. Its own window; the game's graphics are untouched.
+    bridge::hud::Overlay overlay(
+        {[&] {
+             bridge::hud::Inputs in;
+             in.safe_mode = safety.active();
+             in.radio_off = std::string_view(sources.active_source_id()) == "vanilla";
+             const int driving = rattle.driving_state();
+             in.driving = driving < 0   ? bridge::hud::Driving::Unknown
+                          : driving > 0 ? bridge::hud::Driving::Yes
+                                        : bridge::hud::Driving::No;
+             const auto audio = fmod_inject.status();
+             in.menu_hold = audio.local_audio_hold;
+             in.station_known = injector.is_ready();
+             in.station_active = audio.r10_active;
+             const auto track = sources.full_track();
+             in.track_key = track.uri.empty() ? track.title + '\x1f' + track.artist : track.uri;
+             in.title = track.title;
+             in.artist = track.artist;
+             in.duration_ms = track.duration_ms;
+             in.position_ms = sources.current_position_ms();
+             return in;
+         },
+         [&options] { return options.snapshot().hud; },
+         [&sources](std::string& key, std::vector<uint8_t>& bytes) {
+             auto track = sources.full_track();
+             key = track.artwork_bytes.empty() ? std::string() : track.artwork_key;
+             bytes = std::move(track.artwork_bytes);
+         }});
+    // Station discovery matters, so only a real game gets the strip.
+    if (is_game) overlay.start();
+
     bridge::ServerConfig scfg;
     scfg.port         = cfg.port;
     scfg.ui_dist_dir  = cfg.ui_dist_dir;
@@ -749,18 +773,17 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     scfg.mod_dir      = mod_dir;
     scfg.game         = game;
     scfg.safety       = &safety;
+    scfg.hud_preview  = [&overlay] { return overlay.preview(); };
     bridge::log::info("HTTP server starting on port " + std::to_string(scfg.port));
     bridge::guards::server.run([&] { bridge::run_server(
         scfg,
         store,
         options,
         sources,
-        [&sources, &local_source, &radio_source, &tidal_source,
-         &ytmusic_source, &app_source, external_settings, &injector,
+        [&sources, &local_source, &radio_source, &app_source, external_settings,
+         &injector,
          logo_dir](const bridge::PlaybackOptions& next) {
-            tidal_source.configure(external_settings(next.tidal));
-            ytmusic_source.configure(external_settings(next.ytmusic));
-            app_source.configure(external_settings(next.app));
+            app_source.configure(external_settings(next));
             sources.set_volume_normalization(next.volume_normalization == "on");
             sources.set_equalizer(next.equalizer_enabled, next.equalizer_bands_db);
             sources.set_metadata_truncation(next.metadata_truncation_enabled,
@@ -794,6 +817,7 @@ DWORD WINAPI init_thread_proc(LPVOID) {
 
     if (input.joinable()) input.join();
     if (window_watch.joinable()) window_watch.join();
+    overlay.stop();
     transport.stop();  // before the sources go away
     dataout.stop();
     if (sampler.joinable()) sampler.join();
@@ -801,8 +825,6 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     if (pump.joinable())    pump.join();
 
     airplay.stop();
-    tidal_source.shutdown();
-    ytmusic_source.shutdown();
     app_source.shutdown();
     fmod_inject.stop();
     librespot.stop();

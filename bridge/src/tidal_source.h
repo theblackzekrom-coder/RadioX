@@ -1,16 +1,14 @@
-// External-app AudioSource, used for the Tidal and YouTube Music modes.
+// External-app AudioSource: the "Any app" source.
 //
 // Captures one desktop application's audio through WASAPI process loopback
 // (the target process and its children), reads its metadata, artwork and
 // playback state from Windows' System Media Transport Controls, and sends
 // transport commands back through the same media session.
 //
-// The default target is TIDAL.exe; any app that plays audio can be configured.
-// One instance exists per playback mode, each with its own target.
-//
-// The "Any app" instance (any_app) also accepts "*", everything the PC plays
-// except the game, and still works with programs that have no media session: the
-// window title stands in for the track and playback commands go to that window.
+// The target is "auto" (follow Windows' media sessions, favourites first), one
+// program, or "*" for everything the PC plays except the game. A pinned program
+// without a media session still works: its window title stands in for the track
+// and playback commands go to that window.
 //
 // Capture and media-session handling are adapted from
 // g0ldyy/fh6-universal-radio (GPL-3.0), src/sources/external_audio_source.cpp
@@ -48,15 +46,16 @@ public:
     };
 
     struct Settings {
-        std::string target_exe = "TIDAL.exe";
+        std::string target_exe = "auto";
         // Exact SourceAppUserModelId. Empty = match on the exe name.
         std::string media_session_id;
         uint32_t volume_percent = 100;
+        std::string favorites;  // comma-separated exe names, preferred by auto
     };
 
     // id and display_name must be string literals.
     ExternalAppSource(const char* id, const char* display_name, Sink sink,
-                      Settings settings, bool any_app = false);
+                      Settings settings);
     ~ExternalAppSource() override;
 
     ExternalAppSource(const ExternalAppSource&) = delete;
@@ -67,6 +66,7 @@ public:
 
     const char* id() const override { return id_; }
     const char* display_name() const override { return display_name_; }
+    std::string app_name() const override;
 
     bool is_connected() const override;
     bool is_playing() const override;
@@ -132,8 +132,11 @@ private:
 
     const char* const id_;
     const char* const display_name_;
-    const bool any_app_;
     Sink sink_;
+    // Auto mode: the program behind the followed session, guarded by mtx_.
+    std::string followed_exe_;
+    std::atomic<uint64_t> follow_revision_{0};
+    void set_followed_locked(const std::string& exe);
 
     // The target's media session is the one Windows sends media keys to.
     std::atomic<bool> windows_current_{false};

@@ -190,9 +190,7 @@ void BridgeStateStore::set_external_source(
     std::string_view source_id, const BridgeState::ExternalAppState& state) {
     {
         std::lock_guard lock(mtx_);
-        (source_id == "app"       ? state_.app
-         : source_id == "ytmusic" ? state_.ytmusic
-                                  : state_.tidal) = state;
+        if (source_id == "app") state_.app = state;
     }
     rev_.fetch_add(1, std::memory_order_release);
 }
@@ -595,11 +593,12 @@ std::string BridgeStateStore::snapshot_json() const {
             append_json_string(out, app.sessions[i]);
         }
         out += "],";
+        out += "\"appName\":"; append_json_string(out, app.app_name); out += ",";
+        out += "\"followedExe\":"; append_json_string(out, app.followed_exe); out += ",";
+        out += "\"favorites\":"; append_json_string(out, app.favorites); out += ",";
         out += "\"error\":"; append_json_string(out, app.error);
         out += "},";
     };
-    append_external("tidal", s.tidal);
-    append_external("ytmusic", s.ytmusic);
     append_external("app", s.app);
 
     // source manager
@@ -610,7 +609,7 @@ std::string BridgeStateStore::snapshot_json() const {
     if (s.sources.empty()) {
         out += "\"spotify\":{";
         out += "\"id\":\"spotify\",";
-        out += "\"displayName\":\"Spotify\",";
+        out += "\"displayName\":\"Spotify Connect\",";
         out += "\"available\":true,";
         out += "\"connected\":"; append_bool(out, s.spotify_connected); out += ",";
         out += "\"playing\":"; append_bool(out, s.spotify_playing); out += ",";

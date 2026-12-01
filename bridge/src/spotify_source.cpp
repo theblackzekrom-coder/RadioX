@@ -12,7 +12,7 @@ const char* SpotifySource::id() const {
 }
 
 const char* SpotifySource::display_name() const {
-    return "Spotify";
+    return "Spotify Connect";
 }
 
 bool SpotifySource::is_connected() const {

@@ -5,6 +5,7 @@
 
 #include "tidal_source.h"
 #include "guard.h"
+#include "app_follow.h"
 #include "audio_apps.h"
 
 #include "bridge_state.h"
@@ -12,6 +13,7 @@
 
 #include <Windows.h>
 #include <TlHelp32.h>
+#include <appmodel.h>
 #include <audioclient.h>
 #include <audioclientactivationparams.h>
 #include <mmdeviceapi.h>
@@ -63,6 +65,8 @@ constexpr auto kAsyncTimeout = std::chrono::seconds(2);
 constexpr auto kPlayingHold = std::chrono::milliseconds(1500);
 constexpr auto kArtworkSettle = std::chrono::seconds(6);
 constexpr auto kArtworkRecheck = std::chrono::seconds(5);
+// Auto keeps capturing this long after the last session vanishes.
+constexpr auto kFollowGrace = std::chrono::seconds(5);
 constexpr uint64_t kMaxArtworkBytes = 4ull * 1024 * 1024;  // logo upload limit
 // Below this position a "previous" command would leave the current song.
 constexpr uint32_t kAlreadyAtStartMs = 3000;
@@ -150,6 +154,41 @@ uint32_t find_root_process(const std::wstring& exe) {
         }
     }
     return best;
+}
+
+std::string narrow(const wchar_t* value) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, value, -1, nullptr, 0, nullptr, nullptr);
+    if (n <= 1) return {};
+    std::string out(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value, -1, out.data(), n, nullptr, nullptr);
+    out.resize(static_cast<size_t>(n) - 1);
+    return out;
+}
+
+std::vector<ProcessInfo> running_processes() {
+    std::vector<ProcessInfo> out;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return out;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    if (Process32FirstW(snapshot, &entry)) {
+        do {
+            ProcessInfo info;
+            info.exe = narrow(entry.szExeFile);
+            if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                             entry.th32ProcessID)) {
+                wchar_t id[APPLICATION_USER_MODEL_ID_MAX_LENGTH] = {};
+                UINT32 length = APPLICATION_USER_MODEL_ID_MAX_LENGTH;
+                if (GetApplicationUserModelId(process, &length, id) == ERROR_SUCCESS) {
+                    info.app_id = narrow(id);
+                }
+                CloseHandle(process);
+            }
+            out.push_back(std::move(info));
+        } while (Process32NextW(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+    return out;
 }
 
 class ActivationHandler final
@@ -266,6 +305,14 @@ struct ExternalAppSource::Media {
     media_control::GlobalSystemMediaTransportControlsSessionManager manager{
         nullptr};
     std::string track_key;
+    // Auto mode.
+    std::string followed_id;
+    struct Resolved {
+        std::string exe;
+        SteadyClock::time_point retry_after{};  // while unknown
+    };
+    std::unordered_map<std::string, Resolved> exe_by_id;
+    SteadyClock::time_point last_followed{};
     uint64_t artwork_revision = 0;
     SteadyClock::time_point artwork_settle_until{};
     SteadyClock::time_point artwork_next_check{};
@@ -279,12 +326,57 @@ struct ExternalAppSource::Media {
         return static_cast<bool>(manager);
     }
 
+    // The program behind a session id; looked up once, retried while unknown.
+    std::string exe_for(const std::string& id) {
+        auto found = exe_by_id.find(id);
+        if (found != exe_by_id.end() &&
+            (!found->second.exe.empty() || SteadyClock::now() < found->second.retry_after)) {
+            return found->second.exe;
+        }
+        std::vector<std::string> audio;
+        for (const AudioApp& app : list_audio_apps()) audio.push_back(app.exe);
+        const std::string exe = resolve_session_exe(id, running_processes(), audio);
+        // Looking costs a walk over every process.
+        exe_by_id[id] = {exe, SteadyClock::now() + std::chrono::seconds(5)};
+        return exe;
+    }
+
+    media_control::GlobalSystemMediaTransportControlsSession follow(
+        const Settings& settings, std::vector<std::string>* all_ids) {
+        const auto current = manager.GetCurrentSession();
+        const std::string current_id =
+            current ? winrt::to_string(current.SourceAppUserModelId()) : std::string();
+        std::vector<media_control::GlobalSystemMediaTransportControlsSession> found;
+        std::vector<SessionInfo> infos;
+        for (auto const& session : manager.GetSessions()) {
+            SessionInfo info;
+            info.id = winrt::to_string(session.SourceAppUserModelId());
+            if (all_ids) all_ids->push_back(info.id);
+            info.exe = exe_for(info.id);
+            info.playing =
+                session.GetPlaybackInfo().PlaybackStatus() ==
+                media_control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::
+                    Playing;
+            info.current = info.id == current_id;
+            infos.push_back(std::move(info));
+            found.push_back(session);
+        }
+        const int index =
+            choose_session(infos, split_favorites(settings.favorites), followed_id);
+        if (index < 0) return nullptr;
+        followed_id = infos[index].id;
+        return found[index];
+    }
+
     // The session belonging to the target app, or null. Never falls back to
     // another app, so we cannot read or control the wrong player.
     media_control::GlobalSystemMediaTransportControlsSession pick(
         const Settings& settings, std::vector<std::string>* all_ids) {
         media_control::GlobalSystemMediaTransportControlsSession best{nullptr};
         if (!ensure_manager()) return best;
+        if (settings.target_exe == kAutoTarget) {
+            return follow(settings, all_ids);
+        }
         // Capturing everything: show and control what Windows calls current.
         if (settings.target_exe == kAllAudioTarget &&
             settings.media_session_id.empty()) {
@@ -296,7 +388,6 @@ struct ExternalAppSource::Media {
             }
             return manager.GetCurrentSession();
         }
-        if (settings.target_exe.empty()) return best;
         const std::string wanted = lower_ascii(settings.media_session_id);
         const std::string needle = session_needle(settings.target_exe);
         for (auto const& session : manager.GetSessions()) {
@@ -322,9 +413,8 @@ struct ExternalAppSource::Media {
 };
 
 ExternalAppSource::ExternalAppSource(const char* id, const char* display_name,
-                                     Sink sink, Settings settings, bool any_app)
-    : id_(id), display_name_(display_name), any_app_(any_app),
-      sink_(std::move(sink)) {
+                                     Sink sink, Settings settings)
+    : id_(id), display_name_(display_name), sink_(std::move(sink)) {
     configure(std::move(settings));
 }
 
@@ -342,12 +432,21 @@ void ExternalAppSource::configure(Settings settings) {
             settings.media_session_id != settings_.media_session_id;
         settings_ = std::move(settings);
         if (!target_changed) return;
+        set_followed_locked({});
         clear_media_state_locked();
         capture_error_.clear();
     }
     // The capture thread re-resolves its process when this changes.
     settings_revision_.fetch_add(1, std::memory_order_acq_rel);
     command_cv_.notify_all();
+}
+
+void ExternalAppSource::set_followed_locked(const std::string& exe) {
+    if (exe == followed_exe_) return;
+    followed_exe_ = exe;
+    // Makes the capture thread move to the new program.
+    follow_revision_.fetch_add(1, std::memory_order_acq_rel);
+    if (!exe.empty()) log_info("following " + exe);
 }
 
 void ExternalAppSource::shutdown() {
@@ -392,6 +491,13 @@ std::optional<uint32_t> ExternalAppSource::current_position_ms() const {
     }
     return static_cast<uint32_t>(
         std::min<uint64_t>(position, std::numeric_limits<uint32_t>::max()));
+}
+
+std::string ExternalAppSource::app_name() const {
+    std::lock_guard lock(mtx_);
+    if (settings_.target_exe == kAllAudioTarget) return "All PC audio";
+    return app_display_name(settings_.target_exe == kAutoTarget ? followed_exe_
+                                                                : settings_.target_exe);
 }
 
 void ExternalAppSource::log_info(const std::string& message) const {
@@ -497,6 +603,13 @@ void ExternalAppSource::publish_state(BridgeStateStore& store) const {
         state.target_exe = settings_.target_exe;
         state.media_session_id = settings_.media_session_id;
         state.volume_percent = settings_.volume_percent;
+        state.favorites = settings_.favorites;
+        state.followed_exe = followed_exe_;
+        const std::string& shown = settings_.target_exe == kAutoTarget ? followed_exe_
+                                   : settings_.target_exe == kAllAudioTarget
+                                       ? std::string()
+                                       : settings_.target_exe;
+        state.app_name = app_display_name(shown);
         state.matched_session = matched_session_;
         state.sessions = sessions_;
         state.session_found = session_found_;
@@ -594,7 +707,8 @@ void ExternalAppSource::run_command(Media& media, Command command) {
         settings = settings_;
     }
     auto session = media.pick(settings, nullptr);
-    if (!session && any_app_ && command != Command::Restart) {
+    if (!session && settings.target_exe != kAutoTarget &&
+        command != Command::Restart) {
         void* window = find_app_window(widen(settings.target_exe));
         const AppCommand message =
             command == Command::Pause  ? AppCommand::Pause
@@ -657,7 +771,7 @@ void ExternalAppSource::clear_media_state_locked() {
 bool ExternalAppSource::poll_window(const Settings& settings, uint64_t revision,
                                     std::vector<std::string>& ids) {
     const bool everything = settings.target_exe == kAllAudioTarget;
-    if (!any_app_ || settings.target_exe.empty()) return false;
+    if (settings.target_exe == kAutoTarget) return false;
     std::string title;
     const bool window =
         !everything && find_app_window(widen(settings.target_exe), &title);
@@ -700,6 +814,20 @@ void ExternalAppSource::poll_media(Media& media) {
 
     std::vector<std::string> ids;
     auto session = media.pick(settings, &ids);
+    if (settings.target_exe == kAutoTarget) {
+        const std::string exe =
+            session ? media.exe_for(winrt::to_string(session.SourceAppUserModelId()))
+                    : std::string();
+        std::lock_guard lock(mtx_);
+        if (revision != settings_revision_.load()) return;
+        if (session) {
+            media.last_followed = SteadyClock::now();
+            set_followed_locked(exe);
+            media_error_.clear();
+        } else if (SteadyClock::now() - media.last_followed > kFollowGrace) {
+            set_followed_locked({});
+        }
+    }
     if (!session) {
         if (poll_window(settings, revision, ids)) {
             media.track_key.clear();
@@ -738,9 +866,8 @@ void ExternalAppSource::poll_media(Media& media) {
     // making the sound while Windows' current session sits paused.
     const uint64_t heard = last_audible_ms_.load(std::memory_order_acquire);
     const bool playing =
-        session_playing ||
-        (any_app_ && settings.target_exe == kAllAudioTarget && heard &&
-         GetTickCount64() - heard < kAudibleHoldMs);
+        session_playing || (settings.target_exe == kAllAudioTarget && heard &&
+                            GetTickCount64() - heard < kAudibleHoldMs);
     const auto controls = playback.Controls();
 
     const auto timeline = session.GetTimelineProperties();
@@ -857,10 +984,11 @@ void ExternalAppSource::capture_thread_fn(void* stop_event) {
         std::wstring exe;
         {
             std::lock_guard lock(mtx_);
-            exe = widen(settings_.target_exe);
+            exe = widen(settings_.target_exe == kAutoTarget ? followed_exe_
+                                                            : settings_.target_exe);
         }
         // "*": everything but this process, which inside the game is the game.
-        const bool everything = any_app_ && exe == widen(kAllAudioTarget);
+        const bool everything = exe == widen(kAllAudioTarget);
         const uint32_t pid = everything    ? GetCurrentProcessId()
                              : exe.empty() ? 0
                                            : find_root_process(exe);
@@ -878,6 +1006,7 @@ void ExternalAppSource::capture_thread_fn(void* stop_event) {
 void ExternalAppSource::capture_process(uint32_t pid, void* stop_event,
                                         bool exclude) {
     const uint64_t revision = settings_revision_.load(std::memory_order_acquire);
+    const uint64_t followed = follow_revision_.load(std::memory_order_acquire);
 
     HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
     if (!process) {
@@ -937,7 +1066,8 @@ void ExternalAppSource::capture_process(uint32_t pid, void* stop_event,
         const HANDLE handles[] = {static_cast<HANDLE>(stop_event), process,
                                   samples_ready};
         std::vector<int16_t> silence;
-        while (revision == settings_revision_.load(std::memory_order_acquire)) {
+        while (revision == settings_revision_.load(std::memory_order_acquire) &&
+               followed == follow_revision_.load(std::memory_order_acquire)) {
             const DWORD wait =
                 WaitForMultipleObjects(3, handles, FALSE, 500);
             if (wait == WAIT_OBJECT_0 || wait == WAIT_OBJECT_0 + 1 ||

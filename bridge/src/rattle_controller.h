@@ -61,6 +61,10 @@ public:
     // Whether activity is shared with the ReShade screen shake add-on.
     bool screen_shake() const { return shake_ && !suppressed_; }
     std::string status_json() const;
+    // The eight emitter activity levels as a JSON array.
+    std::string meters_json() const;
+    // From Data Out: -1 nothing received yet, 0 not driving, 1 driving.
+    int driving_state() const;
     // Applies the keys present in a partial JSON update.
     bool apply_json(const std::string& body, std::string& error);
     void start_test() { engine_.start_test_sweep(); }

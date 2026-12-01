@@ -125,6 +125,7 @@ Guard onlineRadio{"onlineRadio"};
 Guard startup{"startup"};
 Guard server{"server"};
 Guard status{"status"};
+Guard hud{"hud"};
 }  // namespace guards
 
 }  // namespace bridge

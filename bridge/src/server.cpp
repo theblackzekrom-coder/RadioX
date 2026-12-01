@@ -2,6 +2,7 @@
 #include "guard.h"
 #include "lan_access.h"
 #include "server_system.h"
+#include "server_live.h"
 #include "audio_apps.h"
 #include "rattle_controller.h"
 #include "transport.h"
@@ -480,6 +481,7 @@ void run_server(const ServerConfig& cfg,
                            : httplib::Server::HandlerResponse::Handled;
             });
         register_system_routes(svr, cfg, options, gate, restart);
+        register_live_routes(svr, cfg, options, sources, rattle, running, serving);
         register_routes(svr, cfg, store, options, sources, on_options_changed,
                         on_spotify_oauth, running, serving, rattle, transport);
 
@@ -996,15 +998,16 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
 
         // Capture targets change only through /api/source/<id>/config, which
         // restricts who may change them.
-        next.tidal = current.tidal;
-        next.ytmusic = current.ytmusic;
         next.app = current.app;
+        next.app_favorites = current.app_favorites;
         // The camera bindings are edited in the file, not through this API.
         next.camera = current.camera;
         // Skip controls have their own endpoint, /api/controls.
         next.skip = current.skip;
         // So does LAN access, /api/lan, which only this PC may use.
         next.lan = current.lan;
+        // And the HUD, /api/hud.
+        next.hud = current.hud;
 
         std::string error;
         if (!options.update(next, &error)) {
@@ -1686,7 +1689,7 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
         res.set_content(body, "application/json");
     });
 
-    svr.Post(R"(/api/source/(tidal|ytmusic|app)/(pause|resume|next|previous))",
+    svr.Post(R"(/api/source/(app)/(pause|resume|next|previous))",
              [&, transport](const httplib::Request& req, httplib::Response& res) {
         const std::string id = req.matches[1];
         const std::string action = req.matches[2];
@@ -1715,7 +1718,7 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
                         "application/json");
     });
 
-    svr.Post(R"(/api/source/(tidal|ytmusic|app)/config)",
+    svr.Post(R"(/api/source/(app)/config)",
              [&](const httplib::Request& req, httplib::Response& res) {
         auto fail = [&res](int status, std::string_view error) {
             res.status = status;
@@ -1729,10 +1732,9 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
         }
         const std::string id = req.matches[1];
         PlaybackOptions next = options.snapshot();
-        ExternalAppOptions& app = id == "tidal"     ? next.tidal
-                                  : id == "ytmusic" ? next.ytmusic
-                                                    : next.app;
+        ExternalAppOptions& app = next.app;
         const ExternalAppOptions before = app;
+        const std::string favorites_before = next.app_favorites;
         if (has_json_key(req.body, "targetExe") &&
             !extract_json_string(req.body, "targetExe", app.target_exe)) {
             fail(400, "invalid targetExe");
@@ -1748,7 +1750,13 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
             fail(400, "invalid volume");
             return;
         }
-        if (!is_valid_external_app_options(app, id == "app")) {
+        if (has_json_key(req.body, "favorites") &&
+            (!extract_json_string(req.body, "favorites", next.app_favorites) ||
+             !is_valid_favorites(next.app_favorites))) {
+            fail(400, "favorites must be .exe names separated by commas");
+            return;
+        }
+        if (!is_valid_external_app_options(app, true)) {
             fail(400, "targetExe must be an .exe name (not the game); volume 0-300");
             return;
         }
@@ -1756,7 +1764,8 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
         // audio and media titles are captured.
         const bool retargeted =
             app.target_exe != before.target_exe ||
-            app.media_session_id != before.media_session_id;
+            app.media_session_id != before.media_session_id ||
+            next.app_favorites != favorites_before;
         const bool local_request =
             req.remote_addr == "127.0.0.1" || req.remote_addr == "::1";
         if (retargeted && !local_request) {

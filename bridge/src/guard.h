@@ -80,6 +80,7 @@ extern Guard onlineRadio;
 extern Guard startup;   // mod start-up
 extern Guard server;    // dashboard
 extern Guard status;    // status sampling
+extern Guard hud;       // the Now Playing overlay
 }  // namespace guards
 
 // Wraps a callback that another library runs on its own thread. A callback that

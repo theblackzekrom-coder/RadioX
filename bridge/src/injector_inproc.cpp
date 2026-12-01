@@ -1028,10 +1028,9 @@ static std::vector<uint32_t> generated_source_icon(std::string_view source,
             uint32_t half = (y - 112) * 58 / 54;
             fill_rect(104 - half, y, 104 + half + 1, y + 1, 0xFF2D7DFFu);
         }
-    } else if (source == "tidal" || source == "ytmusic" || source == "app") {
+    } else if (source == "app") {
         // Generic music note; no third-party trademarks are bundled.
-        const uint32_t color =
-            source == "ytmusic" ? 0xFFFF4E45u : 0xFFFFFFFFu;
+        const uint32_t color = 0xFFFFFFFFu;
         fill_circle(70, 150, 28, color);
         fill_circle(150, 132, 28, color);
         fill_rect(82, 52, 98, 150, color);
@@ -1143,14 +1142,10 @@ static RuntimeLogoImage compose_runtime_logo_image(
         } else if (settings.active_source == "local") {
             preferred = settings.logo_dir / "local-files.png";
             fallback = settings.logo_dir / "spotify-white.png";
-        } else if (settings.active_source == "tidal" ||
-                   settings.active_source == "ytmusic" ||
-                   settings.active_source == "app") {
+        } else if (settings.active_source == "app") {
             // Optional user-supplied art; otherwise the generated note.
             preferred = settings.logo_dir /
-                        (settings.active_source == "tidal"     ? "tidal.png"
-                         : settings.active_source == "ytmusic" ? "youtube-music.png"
-                                                               : "app.png");
+                        "app.png";
         } else if (settings.active_source == "radio") {
             preferred = settings.logo_dir / "online-radio.png";
             fallback = settings.logo_dir / "spotify-white.png";
@@ -3063,7 +3058,6 @@ void InProcessInjector::configure_runtime_radio_logo(
     if (spotify_variant != "color") spotify_variant = "white";
     if (active_source != "airplay" && active_source != "local" &&
         active_source != "radio" && active_source != "vanilla" &&
-        active_source != "tidal" && active_source != "ytmusic" &&
         active_source != "app") {
         active_source = "spotify";
     }

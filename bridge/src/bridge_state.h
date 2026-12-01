@@ -89,6 +89,9 @@ struct BridgeState {
     // ---- external apps (Tidal, YouTube Music) ----
     struct ExternalAppState {
         std::string target_exe;
+        std::string app_name;      // shown for the program being played
+        std::string followed_exe;  // auto mode only
+        std::string favorites;
         std::string media_session_id;
         uint32_t volume_percent = 100;
         bool app_running = false;
@@ -99,9 +102,7 @@ struct BridgeState {
         std::vector<std::string> sessions;
         std::string error;
     };
-    ExternalAppState tidal{"TIDAL.exe"};
-    ExternalAppState ytmusic{"brave.exe"};
-    ExternalAppState app{""};
+    ExternalAppState app{"auto"};
 
     // ---- local files ----
     bool        local_available = true;

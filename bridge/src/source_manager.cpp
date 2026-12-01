@@ -127,6 +127,18 @@ bool SourceManager::is_playing() const {
     return source && source->is_playing();
 }
 
+SourceTrack SourceManager::full_track() const {
+    std::lock_guard lock(mtx_);
+    auto* source = control_source_locked();
+    return source ? source->last_track() : SourceTrack{};
+}
+
+std::string SourceManager::active_app_name() const {
+    std::lock_guard lock(mtx_);
+    auto* source = control_source_locked();
+    return source ? source->app_name() : std::string();
+}
+
 SourceTrack SourceManager::last_track() const {
     std::lock_guard lock(mtx_);
     auto* source = control_source_locked();

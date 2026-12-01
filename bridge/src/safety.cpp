@@ -92,7 +92,10 @@ bool process_has_visible_window() noexcept {
             DWORD process = 0;
             ::GetWindowThreadProcessId(window, &process);
             // A hidden or empty window does not count; a minimised one does.
-            if (process != state.process || !::IsWindowVisible(window)) return TRUE;
+            if (process != state.process || !::IsWindowVisible(window) ||
+                (::GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) {
+                return TRUE;
+            }
             RECT rect{};
             if (!::IsIconic(window) &&
                 (!::GetWindowRect(window, &rect) || rect.right - rect.left < 200 ||

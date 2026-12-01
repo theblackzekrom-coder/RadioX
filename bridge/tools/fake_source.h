@@ -11,8 +11,10 @@
 
 class FakeSource final : public bridge::AudioSource {
 public:
-    const char* id() const override { return "tidal"; }
-    const char* display_name() const override { return "Scripted player"; }
+    explicit FakeSource(const char* id = "app", const char* name = "Scripted player")
+        : id_(id), name_(name) {}
+    const char* id() const override { return id_; }
+    const char* display_name() const override { return name_; }
     bool is_connected() const override { return true; }
     bool is_playing() const override {
         std::lock_guard lock(mutex_);
@@ -66,6 +68,8 @@ private:
         return true;
     }
 
+    const char* const id_;
+    const char* const name_;
     mutable std::mutex mutex_;
     int number_ = 10;
     bool playing_ = false;

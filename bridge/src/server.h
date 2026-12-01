@@ -34,6 +34,8 @@ struct ServerConfig {
     std::filesystem::path mod_dir;      // radiox, for the debug bundle
     std::string game = "unknown";       // for the debug bundle
     SafeMode* safety = nullptr;
+    // Shows the HUD for ten seconds; false if it cannot show.
+    std::function<bool()> hud_preview;
 };
 
 // Blocking — runs on the calling thread. Returns when running goes

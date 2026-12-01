@@ -10,13 +10,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace bridge {
 
 // Sources that capture another program's audio (see tidal_source.h).
 inline bool is_captured_app(std::string_view id) {
-    return id == "tidal" || id == "ytmusic" || id == "app";
+    return id == "app";
 }
 
 class BridgeStateStore;
@@ -68,6 +69,8 @@ public:
     virtual bool next_track() = 0;
     virtual bool previous_track() { return false; }
     virtual bool seek(uint32_t position_ms) { (void)position_ms; return false; }
+    // For captured programs: the name of the one being played.
+    virtual std::string app_name() const { return {}; }
     // True if Windows delivers the media keys to the player behind this source.
     virtual bool receives_media_keys() const { return false; }
 
