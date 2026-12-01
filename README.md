@@ -49,6 +49,35 @@ the equalizer and the web dashboard.
 
 ## Install
 
+### With the app (easiest)
+
+1. Close the game.
+2. Extract the release zip into any folder (not needed inside the game folder).
+3. Double-click **Install RadioX.cmd** (or run `radiox\app\RadioX.exe` and choose
+   **Install RadioX**). SmartScreen may ask: see the note under Companion app.
+4. Check the game folder it found (Steam installs are detected), turn on **Also
+   set up screen shake** if you want it, and press **Install or update**.
+5. Start the game, tune the car radio to **Streamer Mode** and play something:
+   **Any app** in Auto picks it up. The app, or `http://127.0.0.1:8103` in a
+   browser on the same PC, controls it.
+
+The installer backs up whatever it replaces (in `%LOCALAPPDATA%\RadioX\backups`),
+copies your settings from spotify-radio if you used it, will not touch another
+mod's `version.dll` unless you say so, and refuses while the game is running.
+**Remove and restore what was there** undoes it; your RadioX settings stay.
+
+For screen shake it keeps an existing ReShade. If there is none, it downloads the
+official ReShade 6.8.0 setup **with add-on support** from
+[reshade.me](https://reshade.me), checks its SHA-256 and runs it for the game.
+ReShade is not part of this download, and its add-on version is meant for
+single-player games only. Then open ReShade in game (Home) and enable
+**BassShake**.
+
+Keep the extracted folder if you want to update or remove with the app, or turn
+on **Start with Windows**.
+
+### By hand
+
 1. Close the game.
 2. Open the game folder (the one with `ForzaHorizon5.exe`).
 3. **If a `version.dll` is already there, back it up.** Another mod may use that
@@ -56,9 +85,6 @@ the equalizer and the web dashboard.
 4. Extract the release zip into the game folder, so that `version.dll` and the
    `radiox` folder sit beside the game's exe. The `optional` folder does
    nothing unless you use it.
-5. Start the game and tune the car radio to **Streamer Mode**.
-6. Run `radiox\app\RadioX.exe` (see below), or open `http://127.0.0.1:8103` in a
-   browser on the same PC. Play something: **Any app** in Auto picks it up.
 
 ## Sources
 
@@ -107,7 +133,7 @@ capturing the Spotify app. Needs Premium. The login is stored in
 
 ## Companion app
 
-`radiox\app\RadioX.exe` is a small native Windows app for what you use while
+`radiox\app\RadioX.exe` is a small native Windows app (it also installs the mod) for what you use while
 playing: now playing with art and progress, source choice, skip settings, Car
 Audio, HUD settings, safety and the debug bundle. Rarer settings are behind
 **Open full dashboard**. It is optional: the mod and the dashboard work without
@@ -153,6 +179,9 @@ Close the game and extract the new zip over the old files. The zip contains no
 settings, so yours are kept.
 
 ## Uninstall
+
+If the app installed it, use **Remove and restore what was there** on its install
+page. By hand:
 
 1. Close the game.
 2. Delete `version.dll`, or restore the one you backed up.

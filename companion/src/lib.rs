@@ -3,6 +3,7 @@
 
 pub mod config;
 pub mod http;
+pub mod install;
 pub mod live;
 pub mod logic;
 #[cfg(windows)]

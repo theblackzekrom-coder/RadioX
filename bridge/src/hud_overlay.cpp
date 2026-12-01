@@ -254,8 +254,18 @@ void Renderer::render(const Frame& f, std::vector<uint32_t>& pixels) {
     i.target->FillRoundedRectangle({D2D1::RectF(6, 12, 10, kDesignHeight - 12), 2, 2},
                                    brush.Get());
     float left = 20;
+    const D2D1_RECT_F tile = D2D1::RectF(18, 8, 78, 68);
     if (i.art) {
-        i.target->DrawBitmap(i.art.Get(), D2D1::RectF(18, 8, 78, 68));
+        i.target->DrawBitmap(i.art.Get(), tile);
+        left = 90;
+    } else if (f.art_slot) {
+        // Players without artwork still get a tile: a note on the accent colour.
+        brush->SetColor(colour(f.accent, 0.35f));
+        i.target->FillRoundedRectangle({tile, 6, 6}, brush.Get());
+        brush->SetColor(colour(0xffffff));
+        i.target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(40, 49), 7, 5.5f), brush.Get());
+        i.target->FillRectangle(D2D1::RectF(44.5f, 22, 47.5f, 49), brush.Get());
+        i.target->DrawLine(D2D1::Point2F(46, 23.5f), D2D1::Point2F(58, 31), brush.Get(), 4.0f);
         left = 90;
     }
     const float right = kDesignWidth - 14;
@@ -458,6 +468,7 @@ void Overlay::run() {
             Frame frame;
             frame.title = in.title.empty() ? "RadioX preview" : in.title;
             frame.artist = in.title.empty() ? "This is where the artist goes" : in.artist;
+            frame.art_slot = settings.art;
             if (settings.art && deps_.art) deps_.art(frame.art_key, frame.art);
             frame.progress = decision.progress;
             parse_colour(settings.accent, frame.accent);
@@ -468,7 +479,7 @@ void Overlay::run() {
             const BYTE alpha = static_cast<BYTE>(settings.opacity * 255 / 100);
             // Redrawn only when something visible changed; the bar in 1/400 steps.
             std::string key = frame.title + '\x1f' + frame.artist + '\x1f' + frame.art_key +
-                              '\x1f' + settings.accent + '\x1f' +
+                              (frame.art_slot ? "+art" : "") + '\x1f' + settings.accent + '\x1f' +
                               std::to_string(frame.width) + 'x' + std::to_string(frame.height) +
                               ',' + std::to_string(at.x) + ',' + std::to_string(at.y) + ',' +
                               std::to_string(alpha) + ',' +

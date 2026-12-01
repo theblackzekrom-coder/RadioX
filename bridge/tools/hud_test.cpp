@@ -418,6 +418,38 @@ void text_checks(const std::filesystem::path& out) {
     frame.art_key = "broken";
     renderer.render(frame, pixels);
     check(ink(pixels, 420, 20, 400, 10, 36) > 20, "broken artwork is ignored");
+    // The art tile: a placeholder without a picture, the picture with one.
+    frame.art.clear();
+    frame.art_key.clear();
+    frame.title = "Placeholder tile";
+    frame.artist = "No artwork from this player";
+    frame.progress = 0.4f;
+    renderer.render(frame, pixels);
+    const auto bare = pixels;
+    frame.art_slot = true;
+    frame.accent = 0xff2a7f;
+    renderer.render(frame, pixels);
+    // The tile's corner takes the accent, and the text moves right to make room.
+    const uint32_t tile = pixels[20 * 420 + 22];
+    check(tile != bare[20 * 420 + 22] && ((tile >> 16) & 255) > ((tile >> 8) & 255) + 30,
+          "art on without a picture draws a placeholder");
+    if (!out.empty()) save_picture(out / "art-placeholder.bmp", pixels, 420, 76);
+    {
+        std::ifstream picture(std::filesystem::path(__FILE__).parent_path() / ".." / ".." /
+                                  "docs" / "branding" / "icon-256.png",
+                              std::ios::binary);
+        if (picture) {
+            const auto with_placeholder = pixels;
+            frame.art.assign(std::istreambuf_iterator<char>(picture), {});
+            frame.art_key = "icon";
+            frame.title = "With album art";
+            frame.artist = "Artist";
+            renderer.render(frame, pixels);
+            check(pixels != with_placeholder, "album art is drawn in the tile");
+            if (!out.empty()) save_picture(out / "art-picture.bmp", pixels, 420, 76);
+        }
+    }
+    frame.art_slot = false;
     frame.scale = 2.0f;
     frame.width = 840;
     frame.height = 152;

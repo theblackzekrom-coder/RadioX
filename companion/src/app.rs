@@ -21,13 +21,16 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEv
 
 slint::include_modules!();
 
+#[path = "setup.rs"]
+mod setup;
+
 const ICON: &[u8] = include_bytes!("../../docs/branding/icon-256.png");
 
 type Job = Box<dyn FnOnce(Client) + Send>;
 
 #[derive(Default)]
-struct State {
-    config: Config,
+pub(crate) struct State {
+    pub(crate) config: Config,
     live: Option<Value>,
     received: Option<Instant>,
     artwork_key: String,
@@ -105,6 +108,10 @@ impl App {
         let Some(window) = self.window.upgrade() else {
             return;
         };
+        if window.get_page() == 5 {
+            setup::show(&window);
+            return;
+        }
         if !window.get_connected() {
             return;
         }
@@ -669,6 +676,9 @@ pub fn run() {
             .and_then(|i| arguments.get(i + 1))
             .and_then(|v| v.parse::<u32>().ok())
     };
+    if let Some(code) = setup::command_line(&arguments) {
+        std::process::exit(code);
+    }
     let instance = if flag("--allow-second") {
         None
     } else {
@@ -694,7 +704,7 @@ pub fn run() {
     let labels: Vec<SharedString> = logic::BUTTONS.iter().map(|b| b.1.into()).collect();
     window.set_buttons(ModelRc::new(VecModel::from(labels)));
     if let Some(page) = value("--page") {
-        window.set_page(page.min(4) as i32);
+        window.set_page(page.min(5) as i32);
     }
     if let Some(saved) = settings.window.filter(|w| w.is_usable(platform::desktop())) {
         window
@@ -718,6 +728,13 @@ pub fn run() {
         jobs,
     };
     wire(&window, &app);
+    setup::wire(&window);
+    if flag("--setup") {
+        window.set_page(5);
+    }
+    if window.get_page() == 5 {
+        setup::show(&window);
+    }
 
     // The live stream pushes changes; the window thread draws them.
     thread_local! {

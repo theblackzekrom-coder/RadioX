@@ -15,6 +15,8 @@ pub struct Config {
     /// Window position and size in physical pixels; empty until first saved.
     pub window: Option<Window>,
     pub port: u16,
+    /// The game folder last chosen on the setup page.
+    pub game_folder: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,6 +30,7 @@ pub struct Window {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            game_folder: None,
             close_to_tray: true,
             start_with_game: false,
             start_with_windows: false,

@@ -8,7 +8,8 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyW, RegDeleteValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, REG_SZ,
+    RegCloseKey, RegCreateKeyW, RegDeleteValueW, RegGetValueW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
@@ -84,6 +85,88 @@ fn set_autostart_at(path: &str, command: Option<&str>) -> bool {
         };
         RegCloseKey(key);
         ok
+    }
+}
+
+/// Where Steam is installed, from its registry entry.
+pub fn steam_dir() -> Option<std::path::PathBuf> {
+    let key = wide(r"Software\Valve\Steam");
+    let name = wide("SteamPath");
+    let mut buffer = [0u16; 1024];
+    let mut bytes = std::mem::size_of_val(&buffer) as u32;
+    // SAFETY: NUL-terminated names, and a buffer whose size is passed with it.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let length = buffer.iter().position(|&c| c == 0)?;
+    let path = String::from_utf16_lossy(&buffer[..length]).replace('/', "\\");
+    Some(path.into())
+}
+
+/// Downloads with Windows' own curl, and runs ReShade's setup.
+pub struct SystemNet;
+
+fn quiet(program: &std::path::Path) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(program);
+    command.creation_flags(0x0800_0000); // no console window
+    command
+}
+
+impl crate::install::Fetch for SystemNet {
+    fn fetch(&self, url: &str, to: &std::path::Path) -> Result<(), String> {
+        let windows = std::env::var_os("SystemRoot").ok_or("No Windows folder.")?;
+        let curl = std::path::PathBuf::from(windows).join(r"System32\curl.exe");
+        let status = quiet(&curl)
+            .args(["--fail", "--silent", "--location", "--proto", "=https"])
+            .args(["--max-time", "180", "--output"])
+            .arg(to)
+            .arg(url)
+            .status()
+            .map_err(|e| format!("Cannot download: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("Download failed ({url}). Check your connection."))
+        }
+    }
+
+    fn run_setup(&self, setup: &std::path::Path, game: &std::path::Path) -> Result<(), String> {
+        // Run from the download folder: the setup copies a ReShade.ini it
+        // finds in its working directory.
+        let mut child = quiet(setup)
+            .arg(game)
+            .args(["--api", "dxgi", "--headless"])
+            .current_dir(setup.parent().ok_or("No download folder.")?)
+            .spawn()
+            .map_err(|e| format!("Cannot start ReShade's setup: {e}"))?;
+        let started = std::time::Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => {
+                    return Err(format!("ReShade's setup reported a problem ({status})."))
+                }
+                Ok(None) if started.elapsed().as_secs() < 180 => {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                _ => {
+                    let _ = child.kill();
+                    return Err("ReShade's setup did not finish.".into());
+                }
+            }
+        }
     }
 }
 

@@ -17,10 +17,13 @@ also send `%LOCALAPPDATA%\RadioX\companion.log`.
 - [ ] Copy `GAME\version.dll` and the folders `GAME\radiox` and
       `GAME\spotify-radio` (those that exist) to a backup folder outside `GAME`.
       Leave `dxgi.dll` and your ReShade files alone.
-- [ ] Extract `dist\radiox-v1.0.0-rc2.zip` into `GAME`, replacing files.
+- [ ] Extract `dist\radiox-v1.0.0-rc2.zip` into a new folder outside `GAME`, run
+      **Install RadioX.cmd** there and press **Install or update**.
 
 **Expect:** `GAME\radiox\app\RadioX.exe` exists.
-**If it fails:** a file in use → the game or app is still running. No zip in
+**If it fails:** the install page's message and
+`%LOCALAPPDATA%\RadioX\companion.log`; you can also extract the zip straight into
+`GAME`. A file in use → the game or app is still running. No zip in
 `dist` → run `scripts\stage-release.ps1`.
 
 ### Baseline – only if the new build fails

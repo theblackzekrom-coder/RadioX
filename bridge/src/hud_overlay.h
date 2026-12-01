@@ -29,6 +29,8 @@ struct Frame {
     std::string artist;
     std::string art_key;
     std::vector<uint8_t> art;       // encoded image; empty = no picture
+    // Album art is on: without a picture a placeholder tile takes its place.
+    bool art_slot = false;
     std::optional<float> progress;
     uint32_t accent = 0xff2a7f;
     float scale = 1.0f;

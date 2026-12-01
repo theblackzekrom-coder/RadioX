@@ -51,6 +51,10 @@ $source += '', 'The release page also attaches source archives of both libraries
     '(sources on crates.io); see rust-crates.txt.'
 Set-Content -Encoding utf8 (Join-Path $licenses 'SOURCE.txt') $source
 
+# Double-click to open the app on its install page.
+Set-Content -Encoding ascii (Join-Path $stage 'Install RadioX.cmd') `
+    '@start "" "%~dp0radiox\app\RadioX.exe" --setup'
+
 # Folder for the user's optional rattle samples.
 $rattles = New-Item -ItemType Directory -Force (Join-Path $mod 'rattles')
 Set-Content -Encoding ascii (Join-Path $rattles 'README.txt') `

@@ -11,7 +11,11 @@ Second release candidate. Please report problems with a debug bundle.
 - **RadioX Companion**, a native Windows app (`radiox\app\RadioX.exe`) with a
   tray icon, optional start with the game or with Windows, and every setting used
   while playing.
-- **Now Playing HUD** drawn over the game, left of the speedometer.
+- **Now Playing HUD** drawn over the game, left of the speedometer, with album
+  art or a placeholder tile.
+- **Installer** in the app (`Install RadioX.cmd`): finds the game, backs up what
+  it replaces, copies spotify-radio settings, can remove itself again, and can set
+  up screen shake including ReShade (downloaded from reshade.me and verified).
 - **Auto** mode for Any app: follows Windows media sessions, with favourites.
 - Live state for clients (`/api/live`, `/api/artwork`) and HUD settings
   (`/api/hud`).

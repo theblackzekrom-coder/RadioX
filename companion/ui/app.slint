@@ -179,6 +179,20 @@ export component MainWindow inherits Window {
     callback app-set(string, bool);
     callback page-changed(int);
 
+    // Setup: installing the mod into the game folder
+    in property <string> game-folder;
+    in property <string> setup-state;
+    in property <string> setup-result;
+    in property <bool> can-install;
+    in property <bool> can-remove;
+    in property <bool> other-mod;
+    in property <bool> busy;
+    in-out property <bool> replace-other;
+    in-out property <bool> with-shake;
+    callback browse-game;
+    callback setup-install;
+    callback setup-remove;
+
     init => { Palette.color-scheme = ColorScheme.dark; }
 
     VerticalLayout {
@@ -193,7 +207,7 @@ export component MainWindow inherits Window {
         Rectangle { height: 3px;
             background: @linear-gradient(90deg, #ff0f7b 0%, #ff7a1a 60%, #ffc31f 100%); }
 
-        if !root.connected && root.page != 4: Rectangle {
+        if !root.connected && root.page < 4: Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: center; padding: 30px; spacing: 10px;
@@ -202,7 +216,27 @@ export component MainWindow inherits Window {
                        font-weight: 700; horizontal-alignment: center; }
                 Note { text: "Waiting for RadioX. Start Forza Horizon with the mod installed; this connects by itself.";
                        horizontal-alignment: center; }
+                HorizontalLayout { alignment: center;
+                    Button { text: "Install RadioX..."; clicked => { root.page = 5; root.page-changed(5); } } }
             }
+        }
+
+        if root.page == 5: Page {
+            Heading { text: "Install the mod"; }
+            Note { text: "Single-player / offline only: RadioX is a DLL injected into the game. Using it online may get your account penalised. Remove it before playing online."; }
+            Heading { text: "Game folder"; }
+            Text { text: root.game-folder == "" ? "Not found" : root.game-folder; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+            Choice { text: "Choose folder..."; usable: !root.busy; clicked => { root.browse-game(); } }
+            Text { text: root.setup-state; color: Theme.soft; font-size: 12px; wrap: word-wrap; }
+            if root.other-mod: Setting { label: "Replace the other mod's version.dll (it is backed up)";
+                Switch { checked <=> root.replace-other; } }
+            Setting { label: "Also set up screen shake (ReShade)"; Switch { checked <=> root.with-shake; } }
+            if root.with-shake: Note { text: "If ReShade is missing, downloads its official setup (add-on support) from reshade.me, checks it and runs it. ReShade says this version is for single-player games only. An existing ReShade is left as it is."; }
+            Choice { text: root.busy ? "Working..." : "Install or update"; height: 42px; chosen: true;
+                     usable: root.can-install && !root.busy; clicked => { root.setup-install(); } }
+            Choice { text: "Remove and restore what was there"; height: 36px;
+                     usable: root.can-remove && !root.busy; clicked => { root.setup-remove(); } }
+            if root.setup-result != "": Text { text: root.setup-result; color: Theme.yellow; font-size: 12px; wrap: word-wrap; }
         }
 
         if root.connected && root.page == 0: Page {
@@ -380,6 +414,7 @@ export component MainWindow inherits Window {
             if root.connected: Setting { label: "Allow LAN access"; Switch { checked <=> root.lan-on; toggled => { root.lan-set(self.checked); } } }
             if root.connected: Text { text: root.lan-detail; color: Theme.soft; font-size: 12px; wrap: word-wrap; }
             if root.connected: Choice { text: "Export debug bundle..."; height: 36px; clicked => { root.export-bundle(); } }
+            Choice { text: "Install or remove the mod..."; height: 36px; clicked => { root.page = 5; root.page-changed(5); } }
             Heading { text: "This app"; }
             Setting { label: "Closing the window keeps it in the tray"; Switch { checked <=> root.close-to-tray; toggled => { root.app-set("closeToTray", self.checked); } } }
             Setting { label: "Start with the game"; Switch { checked <=> root.start-with-game; toggled => { root.app-set("startWithGame", self.checked); } } }
