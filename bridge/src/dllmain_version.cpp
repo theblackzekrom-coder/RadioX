@@ -546,7 +546,7 @@ DWORD WINAPI init_thread_proc(LPVOID) {
     fmod_inject.set_menu_playback_controls(
         [&options, &sources]() {
             if (sources.active_source_id() == "radio") return false;
-            return options.snapshot().menu_playback == "pause";
+            return options.snapshot().menu_playback == "pause";  // opt-in; the default keeps playing
         },
         [&options, &sources]() {
             if (sources.active_source_id() == "radio") return std::string("ignore");
@@ -674,6 +674,9 @@ DWORD WINAPI init_thread_proc(LPVOID) {
             },
             [&rattle](const bridge::DataOutPacket& packet) {
                 rattle.telemetry(packet);
+            },
+            [&rattle](int length, bool parsed) {
+                rattle.telemetry_datagram(length, parsed);
             });
         rattle.telemetry_listening(listening, dataout_port);
     };

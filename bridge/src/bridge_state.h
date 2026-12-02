@@ -140,7 +140,7 @@ struct BridgeState {
 
     // ---- mod options ----
     std::string locale = "en";
-    std::string menu_playback = "pause";
+    std::string menu_playback = "play";
     std::string race_start = "next";
     uint32_t race_start_restart_threshold_s = 20;
     bool song_start_offset_enabled = false;

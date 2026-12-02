@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -15,6 +17,10 @@ struct DataOutPacket {
     int ordinal = 0;       // CarOrdinal
     int car_class = 0;     // 0 = D
     int cylinders = 0;
+    float speed = 0;            // m/s
+    float suspension[4] = {};   // normalised travel, FL FR RL RR (0..1)
+    float surface[4] = {};      // surface rumble, FL FR RL RR
+    int length = 0;             // bytes in the datagram
 };
 
 // All fields live in the 232-byte "sled" prefix shared by every packet format.
@@ -30,6 +36,21 @@ inline bool parse_dataout_packet(const char* data, int length, DataOutPacket& ou
     out.ordinal = read(212);
     out.car_class = read(216);
     out.cylinders = read(228);
+    out.length = length;
+    auto real = [data](int offset) {
+        float value = 0;
+        std::memcpy(&value, data + offset, sizeof(value));
+        return std::isfinite(value) ? value : 0.0f;
+    };
+    // Velocity (32..40), normalised suspension travel (68..80) and surface
+    // rumble (148..160) are all in the sled prefix, so a 232-byte Sled packet and
+    // a 311 or 324 byte Dash packet (which only append to it) read the same.
+    const float vx = real(32), vy = real(36), vz = real(40);
+    out.speed = std::sqrt(vx * vx + vy * vy + vz * vz);
+    for (int i = 0; i < 4; ++i) {
+        out.suspension[i] = std::clamp(real(68 + 4 * i), 0.0f, 1.0f);
+        out.surface[i] = std::clamp(real(148 + 4 * i), 0.0f, 1.0f);
+    }
     return true;
 }
 
@@ -71,6 +92,22 @@ public:
     }
     int last_ordinal() const { return ordinal_; }
 
+    // Every datagram that reached the port, parsed or not, for the setup card.
+    void on_datagram(uint64_t now_ms, int length, bool parsed) {
+        ++datagrams_;
+        last_length_ = length;
+        last_datagram_ms_ = now_ms;
+        if (!parsed) {
+            ++unparsed_;
+            unparsed_length_ = length;
+        }
+    }
+    uint64_t datagrams() const { return datagrams_; }
+    uint64_t unparsed() const { return unparsed_; }
+    int last_length() const { return last_length_; }
+    int unparsed_length() const { return unparsed_length_; }
+    uint64_t datagram_age_ms(uint64_t now_ms) const { return now_ms - last_datagram_ms_; }
+
 private:
     static constexpr uint64_t kSlotMs = 100;
     static constexpr size_t kSlots = 10;
@@ -83,6 +120,8 @@ private:
     uint64_t last_ms_ = 0;
     int ordinal_ = 0;
     bool race_on_ = false;
+    uint64_t datagrams_ = 0, unparsed_ = 0, last_datagram_ms_ = 0;
+    int last_length_ = 0, unparsed_length_ = 0;
 };
 
 }  // namespace bridge

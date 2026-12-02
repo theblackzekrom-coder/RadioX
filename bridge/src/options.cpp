@@ -21,7 +21,7 @@ namespace bridge {
 
 namespace {
 
-constexpr const char* kDefaultMenuPlayback = "pause";
+constexpr const char* kDefaultMenuPlayback = "play";
 constexpr const char* kDefaultRaceStart = "next";
 constexpr uint32_t kDefaultRaceStartRestartThresholdSeconds = 20;
 constexpr uint32_t kMinRaceStartRestartThresholdSeconds = 5;
@@ -512,7 +512,7 @@ void parse_lan(std::string_view json, LanOptions& out) {
 } // namespace
 
 bool is_valid_menu_playback(std::string_view value) {
-    return value == "pause" || value == "silent";
+    return value == "play" || value == "pause" || value == "silent";
 }
 
 bool is_valid_race_start(std::string_view value) {
@@ -669,6 +669,11 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     std::string menu_playback;
     if (!extract_json_string(json, "menuPlayback", menu_playback)) return false;
     if (!is_valid_menu_playback(menu_playback)) return false;
+    // Older files hold "pause" only because it used to be the built-in
+    // default. Treat it as a real choice only when the file says so.
+    if (menu_playback == "pause" && !has_json_key(json, "menuPlaybackChosen")) {
+        menu_playback = "play";
+    }
     out.menu_playback = menu_playback;
 
     std::string race_start;
@@ -1197,6 +1202,7 @@ std::string options_to_json(const PlaybackOptions& options, bool include_secrets
     append_json_string(out, locale);
     out << ",\"menuPlayback\":";
     append_json_string(out, menu);
+    if (menu == "pause") out << ",\"menuPlaybackChosen\":true";
     out << ",\"raceStartPlayback\":";
     append_json_string(out, race);
     out << ",\"raceStartRestartThresholdSeconds\":"

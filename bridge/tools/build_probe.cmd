@@ -15,7 +15,7 @@ cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   "%BRIDGE%\src\log_file.cpp" "%BRIDGE%\src\server.cpp" ^
   "%BRIDGE%\src\spotify_oauth.cpp" "%BRIDGE%\src\local_file_source.cpp" ^
   "%BRIDGE%\src\radio_source.cpp" "%BRIDGE%\src\game_profile.cpp" ^
-  "%BRIDGE%\src\rattle_controller.cpp" "%BRIDGE%\src\rattle_engine.cpp" ^
+  "%BRIDGE%\src\haptics_hook.cpp" "%BRIDGE%\src\rattle_controller.cpp" "%BRIDGE%\src\rattle_engine.cpp" ^
   "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\camera_tracker.cpp" ^
   "%BRIDGE%\src\forza_dataout.cpp" "%BRIDGE%\src\transport.cpp" ^
   "%BRIDGE%\src\guard.cpp" "%BRIDGE%\src\safety.cpp" ^

@@ -267,6 +267,9 @@ int main(int argc, char** argv) {
             dataout.start(udp, [](float) {},
                           [&rattle](const bridge::DataOutPacket& packet) {
                               rattle.telemetry(packet);
+                          },
+                          [&rattle](int length, bool parsed) {
+                              rattle.telemetry_datagram(length, parsed);
                           }),
             udp);
     }

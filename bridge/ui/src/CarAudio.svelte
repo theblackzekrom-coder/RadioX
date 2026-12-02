@@ -43,6 +43,55 @@
     'rattle.shake': "Screen shake",
     'rattle.shakeNote': "Optional. Needs ReShade with add-on support and the files in optional\\bass-shake.",
     'rattle.suppressed': "Off while safe mode is on.",
+    'rattle.shakeExperimental': "Screen shake (experimental)",
+    'setup.title': "Set up Data Out",
+    'setup.why': "Car Audio reads the game's Data Out to know your car and whether you are driving. No packets have arrived for 5 seconds.",
+    'setup.step1': "In Forza Horizon 5 open Settings > HUD and Gameplay.",
+    'setup.step2': "Turn Data Out On.",
+    'setup.step3': "Set Data Out IP Address to 127.0.0.1.",
+    'setup.step4': "Set Data Out IP Port to {port}.",
+    'setup.step5': "If there is a packet format option, choose Car Dash. Sled also works.",
+    'setup.drivingOnly': "Packets only flow while you are driving. In menus and while paused none arrive, which is normal.",
+    'setup.busy': "UDP port {port} is already in use by {owner}. Close it or use another port.",
+    'setup.busyUnknown': "UDP port {port} is already in use by another program. Close other telemetry tools.",
+    'setup.unreadable': "Data is arriving but cannot be read: {length} bytes per packet. Forza sends 232 (Sled) or 311 and 324 bytes (Dash).",
+    'setup.connected': "Data Out connected",
+    'setup.carLine': "{name} · {type} · {year}",
+    'setup.cabinLine': "Cabin profile: {profile}",
+    'haptics.title': "Controller haptics",
+    'haptics.enable': "Feel the bass in the controller",
+    'haptics.intensity': "Intensity",
+    'haptics.balance': "Sub vs rattle buzz",
+    'haptics.mode': "Bass to feel",
+    'haptics.all': "All bass",
+    'haptics.kicks': "Kicks only",
+    'haptics.priority': "Game rumble priority",
+    'haptics.priorityNote': "How strongly the game's own rumble (crashes, off-road) quiets the music rumble.",
+    'haptics.offInMenus': "Off in menus and while paused",
+    'haptics.test': "Feel test (10 s)",
+    'haptics.testing': "Feeling…",
+    'haptics.battery': "Wireless controllers use more battery with haptics on.",
+    'haptics.state.active': "Hooked into the game's rumble.",
+    'haptics.state.waiting': "Hooked, waiting for the game to rumble.",
+    'haptics.state.off': "Off.",
+    'haptics.state.safe': "Off in safe mode.",
+    'haptics.state.fault': "Disabled after a fault, the game's own rumble is untouched: {fault}",
+    'haptics.state.notHooked': "The game does not use XInput rumble here, so haptics are off and nothing was changed.",
+    'haptics.dualsense': "DualSense: Steam Input or XInput mode works as rumble. Native audio haptics are not built yet.",
+    'cabin.title': "Car stereo",
+    'cabin.enable': "Cabin acoustics",
+    'cabin.output': "Playing through",
+    'cabin.tv': "TV speakers",
+    'cabin.headphones': "Headphones",
+    'cabin.sub': "Soundbar or speakers with sub",
+    'cabin.shaker': "Bass shaker",
+    'cabin.aftermarket': "Aftermarket system (big sub boost)",
+    'cabin.profile': "Cabin profile",
+    'cabin.profileAuto': "Auto",
+    'cabin.profileFor': "Chosen for {name}",
+    'cabin.rattleLevel': "Rattle level against the music",
+    'cabin.rattleNow': "Now {db} dB",
+    'cabin.road': "Rough road",
   };
 
   function text(key, values = {}) {
@@ -101,6 +150,18 @@
     message = '';
     clearTimeout(timer);
     poll();
+  }
+
+  const profileIds = ['coupe', 'sedan', 'hatch', 'truck', 'convertible', 'classic', 'supercar'];
+  const profileNames = { coupe: 'Coupe / sports', sedan: 'Sedan', hatch: 'Hatchback',
+    truck: 'Truck / SUV', convertible: 'Convertible', classic: 'Classic / muscle', supercar: 'Supercar' };
+  // No Data Out packets for 5 seconds (or never): show the setup card.
+  let needsSetup = $derived(state && (state.dataOut.lastAgeMs < 0 || state.dataOut.lastAgeMs >= 5000));
+  let feelTesting = $derived(state?.haptics?.feelTest === true);
+  let hapticsState = $derived(state?.haptics?.state ?? 'off');
+
+  async function feelTest() {
+    await send({}, '/api/haptics/test');
   }
 
   async function test() {
@@ -188,6 +249,39 @@
       {/if}
     </div>
 
+    {#if needsSetup}
+      <section class="stack setup-card" data-key="dataout-setup" aria-label={text('setup.title')}>
+        <h3>{text('setup.title')}</h3>
+        <p>{text('setup.why')}</p>
+        <div class="steps" data-key="setup-steps">
+          <p>1. {text('setup.step1')}</p>
+          <p>2. {text('setup.step2')}</p>
+          <p>3. {text('setup.step3')}</p>
+          <p>4. {text('setup.step4', { port: state.dataOut.port })}</p>
+          <p>5. {text('setup.step5')}</p>
+        </div>
+        {#if state.dataOut.failed}
+          <p class="message" role="status" data-key="setup-busy">
+            {state.dataOut.portOwner
+              ? text('setup.busy', { port: state.dataOut.port, owner: state.dataOut.portOwner })
+              : text('setup.busyUnknown', { port: state.dataOut.port })}</p>
+        {:else if state.dataOut.unparsed > 0 && state.dataOut.total === 0}
+          <p class="message" role="status" data-key="setup-unreadable">
+            {text('setup.unreadable', { length: state.dataOut.unparsedLength })}</p>
+        {/if}
+        <small>{text('setup.drivingOnly')}</small>
+      </section>
+    {:else}
+      <section class="stack setup-ok" data-key="dataout-connected">
+        <strong>{text('setup.connected')}</strong>
+        {#if state.car.ordinal > 0}
+          <span class="car-line">{text('setup.carLine', { name: state.car.name || text('rattle.unknownCar', { id: state.car.ordinal }),
+            type: state.car.type || '—', year: state.car.year || '—' })}</span>
+          <span class="cabin-line">{text('setup.cabinLine', { profile: state.cabin.profileName })}</span>
+        {/if}
+      </section>
+    {/if}
+
     <section class="stack dataout">
       <h3>{text('rattle.dataOut')}</h3>
       <span class="row"><span>{text('rattle.pps')}</span>
@@ -203,9 +297,115 @@
       {/if}
     </section>
 
+    <section class="stack haptics" data-key="haptics" aria-label={text('haptics.title')}>
+      <h3>{text('haptics.title')}</h3>
+      <label class="row switch">
+        <strong>{text('haptics.enable')}</strong>
+        <input type="checkbox" data-key="haptics-enabled" checked={state.hapticsSettings.enabled}
+               onchange={(e) => send({ haptics: { enabled: e.currentTarget.checked } })} />
+      </label>
+      <label class="stack">
+        <span class="row"><span>{text('haptics.intensity')}</span>
+          <output>{dragging.hIntensity ?? state.hapticsSettings.intensity}%</output></span>
+        <input type="range" min="0" max="200" step="5" data-key="haptics-intensity"
+               value={dragging.hIntensity ?? state.hapticsSettings.intensity}
+               oninput={(e) => dragging.hIntensity = Number(e.currentTarget.value)}
+               onchange={(e) => commit('hIntensity', { haptics: { intensity: Number(e.currentTarget.value) } })} />
+      </label>
+      <label class="stack">
+        <span class="row"><span>{text('haptics.balance')}</span>
+          <output>{dragging.hBalance ?? state.hapticsSettings.balance}%</output></span>
+        <input type="range" min="0" max="100" step="5" data-key="haptics-balance"
+               value={dragging.hBalance ?? state.hapticsSettings.balance}
+               oninput={(e) => dragging.hBalance = Number(e.currentTarget.value)}
+               onchange={(e) => commit('hBalance', { haptics: { balance: Number(e.currentTarget.value) } })} />
+      </label>
+      <div class="stack">
+        <span>{text('haptics.mode')}</span>
+        <div class="segments">
+          {#each ['all', 'kicks'] as mode}
+            <button type="button" data-key={`haptics-mode-${mode}`} class:active={state.hapticsSettings.mode === mode}
+                    aria-pressed={state.hapticsSettings.mode === mode}
+                    onclick={() => send({ haptics: { mode } })}>{text(`haptics.${mode}`)}</button>
+          {/each}
+        </div>
+      </div>
+      <label class="stack">
+        <span class="row"><span>{text('haptics.priority')}</span>
+          <output>{dragging.hPriority ?? state.hapticsSettings.gamePriority}%</output></span>
+        <input type="range" min="0" max="100" step="5" data-key="haptics-priority"
+               value={dragging.hPriority ?? state.hapticsSettings.gamePriority}
+               oninput={(e) => dragging.hPriority = Number(e.currentTarget.value)}
+               onchange={(e) => commit('hPriority', { haptics: { gamePriority: Number(e.currentTarget.value) } })} />
+        <small>{text('haptics.priorityNote')}</small>
+      </label>
+      <label class="row switch">
+        <span>{text('haptics.offInMenus')}</span>
+        <input type="checkbox" data-key="haptics-menus" checked={state.hapticsSettings.offInMenus}
+               onchange={(e) => send({ haptics: { offInMenus: e.currentTarget.checked } })} />
+      </label>
+      <button type="button" class="feel" data-key="haptics-test" disabled={feelTesting} onclick={feelTest}>
+        {text(feelTesting ? 'haptics.testing' : 'haptics.test')}
+      </button>
+      <small data-key="haptics-state">{hapticsState === 'active' ? text('haptics.state.active')
+        : hapticsState === 'waiting for the game' ? text('haptics.state.waiting')
+        : hapticsState === 'safe' ? text('haptics.state.safe')
+        : hapticsState === 'fault' ? text('haptics.state.fault', { fault: state.haptics.fault })
+        : hapticsState === 'not hooked' ? text('haptics.state.notHooked')
+        : text('haptics.state.off')}</small>
+      <small>{text('haptics.battery')}</small>
+      <small>{text('haptics.dualsense')}</small>
+    </section>
+
+    <section class="stack cabin" data-key="cabin" aria-label={text('cabin.title')}>
+      <h3>{text('cabin.title')}</h3>
+      <label class="row switch">
+        <strong>{text('cabin.enable')}</strong>
+        <input type="checkbox" data-key="cabin-enabled" checked={state.cabin.enabled}
+               onchange={(e) => send({ cabin: { enabled: e.currentTarget.checked } })} />
+      </label>
+      <label class="stack">
+        <span>{text('cabin.output')}</span>
+        <select data-key="cabin-output" value={state.cabin.output}
+                onchange={(e) => send({ cabin: { output: e.currentTarget.value } })}>
+          {#each ['tv', 'headphones', 'sub', 'shaker'] as output}
+            <option value={output}>{text(`cabin.${output}`)}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="row switch">
+        <span>{text('cabin.aftermarket')}</span>
+        <input type="checkbox" data-key="cabin-aftermarket" checked={state.cabin.aftermarket}
+               onchange={(e) => send({ cabin: { aftermarket: e.currentTarget.checked } })} />
+      </label>
+      {#if state.car.ordinal > 0}
+        <label class="stack">
+          <span>{text('cabin.profile')}: {state.cabin.profileName}
+            {state.cabin.auto ? `(${text('cabin.profileAuto')})` : ''}</span>
+          <select data-key="cabin-profile" value={state.cabin.auto ? 'auto' : state.cabin.profile}
+                  onchange={(e) => send({ cabin: { carProfile: e.currentTarget.value } })}>
+            <option value="auto">{text('cabin.profileAuto')}</option>
+            {#each profileIds as id}<option value={id}>{profileNames[id]}</option>{/each}
+          </select>
+        </label>
+      {/if}
+      <label class="stack">
+        <span class="row"><span>{text('cabin.rattleLevel')}</span>
+          <output data-key="rattle-level">{dragging.rLevel ?? state.rattleLevelDb} dB</output></span>
+        <input type="range" min="-24" max="12" step="1" data-key="rattle-level-slider"
+               value={dragging.rLevel ?? state.rattleLevelDb}
+               oninput={(e) => dragging.rLevel = Number(e.currentTarget.value)}
+               onchange={(e) => commit('rLevel', { rattleLevelDb: Number(e.currentTarget.value) })} />
+        <small data-key="rattle-meter">{text('cabin.rattleNow', { db: Math.round(state.rattleDb) })}</small>
+      </label>
+      <div class="meter" aria-label={text('cabin.road')}>
+        <span style={`width: ${Math.round((state.road ?? 0) * 100)}%`}></span>
+      </div>
+    </section>
+
     <div class="stack">
       <label class="row switch">
-        <strong>{text('rattle.shake')}</strong>
+        <strong>{text('rattle.shakeExperimental')}</strong>
         <input type="checkbox" data-key="shake" checked={state.shake}
                onchange={(e) => send({ shake: e.currentTarget.checked })} />
       </label>

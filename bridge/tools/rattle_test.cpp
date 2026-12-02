@@ -858,6 +858,163 @@ void transport_checks() {
 
 }  // namespace
 
+// Data Out packets of both lengths, car detection, cabin profile, rattle level in
+// dB, road reactivity and the whole audio chain through the controller.
+void audio_chain_checks(const std::filesystem::path& table) {
+    using bridge::DataOutPacket;
+    using bridge::parse_dataout_packet;
+    auto packet = [](int length, int ordinal, float suspension, float speed) {
+        std::vector<char> data(length, 0);
+        auto put_i = [&](int offset, int32_t v) { std::memcpy(data.data() + offset, &v, 4); };
+        auto put_f = [&](int offset, float v) { std::memcpy(data.data() + offset, &v, 4); };
+        put_i(0, 1);
+        put_f(32, speed);
+        for (int i = 0; i < 4; ++i) put_f(68 + 4 * i, suspension);
+        put_i(212, ordinal);
+        put_i(216, 3);
+        put_i(228, 4);
+        return data;
+    };
+    {
+        DataOutPacket sled, dash, other;
+        auto a = packet(232, 1387, 0.4f, 20.0f);
+        auto b = packet(324, 1387, 0.4f, 20.0f);
+        check(parse_dataout_packet(a.data(), 232, sled) && sled.ordinal == 1387 && sled.length == 232,
+              "Data Out: a 232 byte Sled packet is read");
+        check(parse_dataout_packet(b.data(), 324, dash) && dash.ordinal == 1387 && dash.length == 324,
+              "Data Out: a 324 byte Dash packet is read");
+        check(std::fabs(sled.speed - 20.0f) < 0.01f && std::fabs(dash.suspension[2] - 0.4f) < 0.01f,
+              "Data Out: speed and suspension read the same in both");
+        auto c = packet(311, 247, 0.1f, 5.0f);
+        check(parse_dataout_packet(c.data(), 311, other) && other.ordinal == 247,
+              "Data Out: a 311 byte packet is read too");
+        check(!parse_dataout_packet(a.data(), 100, other), "Data Out: a short datagram is rejected");
+    }
+    const auto dir = std::filesystem::temp_directory_path() / "rattle_test_chain";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    {
+        Controller c(dir, false);
+        c.load_car_table(table);
+        // Setup card inputs: unreadable datagrams, the owner of a busy port.
+        c.telemetry_datagram(100, false);
+        check(has(c, "\"unparsedLength\":100") && has(c, "\"datagrams\":1") && has(c, "\"lastLength\":100"),
+              "Data Out: unreadable datagram length is reported");
+        c.telemetry_listening(false, 5302);
+        check(has(c, "\"portOwner\":\""), "Data Out: the status carries the owner of a busy port");
+        // Car detection: Volvo 850 R, type, year and cabin profile.
+        auto p = packet(324, 1387, 0.5f, 20.0f);
+        DataOutPacket parsed;
+        parse_dataout_packet(p.data(), 324, parsed);
+        c.telemetry(parsed);
+        check(has(c, "\"name\":\"1997 Volvo 850 R\"") && has(c, "\"year\":1997") &&
+                  has(c, "\"type\":\"Retro Saloons\""),
+              "car detected with name, year and type");
+        check(has(c, "\"cabin\":{\"profile\":\"sedan\"") && has(c, "\"auto\":true"),
+              "cabin profile chosen automatically: sedan");
+        std::string error;
+        check(c.apply_json("{\"cabin\":{\"carProfile\":\"classic\"}}", error) &&
+                  has(c, "\"cabin\":{\"profile\":\"classic\"") && has(c, "\"auto\":false"),
+              "cabin profile can be overridden per car");
+        check(c.apply_json("{\"cabin\":{\"carProfile\":\"auto\"}}", error) &&
+                  has(c, "\"cabin\":{\"profile\":\"sedan\""),
+              "and returned to automatic");
+        check(c.apply_json("{\"haptics\":{\"intensity\":130,\"mode\":\"kicks\",\"gamePriority\":60}}", error) &&
+                  has(c, "\"intensity\":130") && has(c, "\"mode\":\"kicks\"") && has(c, "\"gamePriority\":60"),
+              "haptics settings are accepted");
+        check(!c.apply_json("{\"cabin\":{\"output\":\"nonsense\"}}", error),
+              "an unknown output preset is refused");
+        c.apply_json("{\"haptics\":{\"mode\":\"all\",\"intensity\":100,\"gamePriority\":80}}", error);
+
+        // Rough road: suspension that jumps about raises the road value.
+        for (int i = 0; i < 60; ++i) {
+            auto q = packet(324, 1387, (i % 2) ? 0.9f : 0.1f, 20.0f);
+            DataOutPacket d;
+            parse_dataout_packet(q.data(), 324, d);
+            c.telemetry(d);
+        }
+        const std::string rough = c.status_json();
+        const auto at = rough.find("\"road\":");
+        const float road = at == std::string::npos ? 0.0f : std::stof(rough.substr(at + 7));
+        check(road > 0.5f, "a rough road raises the road value");
+
+        // The whole chain on Avalon-like material: bass hits under a bright bed.
+        std::vector<float> music(2 * 48000 * 3);
+        for (size_t i = 0; i < music.size() / 2; ++i) {
+            const double t = i / 48000.0, beat = std::fmod(t, 0.5);
+            const double kick = std::exp(-beat * 9.0) * std::sin(6.283185307 * 52.0 * t);
+            const double bed = 0.10 * std::sin(6.283185307 * 440.0 * t) + 0.06 * std::sin(6.283185307 * 2200.0 * t);
+            music[2 * i] = music[2 * i + 1] = static_cast<float>(0.55 * kick + bed);
+        }
+        auto work = music;
+        g_allocations = 0;
+        g_counting = true;
+        for (size_t i = 0; i + 2048 <= work.size(); i += 2048) c.process(&work[i], 1024, 2);
+        g_counting = false;
+        check(g_allocations == 0, "the whole audio chain allocates nothing");
+        float peak = 0;
+        bool finite = true;
+        for (float v : work) { peak = std::max(peak, std::fabs(v)); finite = finite && std::isfinite(v); }
+        check(finite && peak <= 0.85f, "chain output is finite and below the -1.5 dB ceiling");
+        const std::string st = c.status_json();
+        const auto db_at = st.find("\"rattleDb\":");
+        const float db = db_at == std::string::npos ? -999.0f : std::stof(st.substr(db_at + 11));
+        std::printf("  rattle level against the music on bass hits: %.1f dB\n", db);
+        check(db > -30.0f && db < 0.0f, "rattle level is audible but well under the music (-30 to 0 dB)");
+        // A quieter rattle setting lowers the meter.
+        c.apply_json("{\"rattleLevelDb\":-12}", error);
+        work = music;
+        for (size_t i = 0; i + 2048 <= work.size(); i += 2048) c.process(&work[i], 1024, 2);
+        const std::string st2 = c.status_json();
+        const auto db2_at = st2.find("\"rattleDb\":");
+        const float db2 = std::stof(st2.substr(db2_at + 11));
+        check(db2 < db - 6.0f, "rattle level setting moves the meter by about the same number of dB");
+        c.apply_json("{\"rattleLevelDb\":6}", error);
+
+        // Rattles hide behind wind at speed.
+        auto fast = packet(324, 1387, 0.5f, 70.0f);
+        DataOutPacket f;
+        parse_dataout_packet(fast.data(), 324, f);
+        for (int i = 0; i < 5; ++i) c.telemetry(f);
+        work = music;
+        for (size_t i = 0; i + 2048 <= work.size(); i += 2048) c.process(&work[i], 1024, 2);
+        const std::string st3 = c.status_json();
+        const float db3 = std::stof(st3.substr(st3.find("\"rattleDb\":") + 11));
+        check(db3 < db - 3.0f, "at high speed wind masking lowers the rattle level");
+    }
+    std::filesystem::remove_all(dir);
+}
+
+// Music keeps playing in menus by default; pausing is an opt-in that older
+// settings files (which only held "pause" as the built-in default) do not carry.
+void menu_playback_checks() {
+    bridge::PlaybackOptions fresh;
+    check(fresh.menu_playback == "play", "menu music: the default is to keep playing");
+    const std::string json = bridge::options_to_json(fresh);
+    check(json.find("\"menuPlayback\":\"play\"") != std::string::npos &&
+              json.find("menuPlaybackChosen") == std::string::npos,
+          "menu music: a fresh settings file says play");
+    auto with = [&](const std::string& value, bool chosen) {
+        std::string text = json;
+        const auto at = text.find("\"menuPlayback\":\"play\"");
+        text.replace(at, 21, "\"menuPlayback\":\"" + value + "\"" +
+                                 (chosen ? ",\"menuPlaybackChosen\":true" : ""));
+        bridge::PlaybackOptions out;
+        return bridge::parse_options_json(text, out) ? out.menu_playback : std::string("rejected");
+    };
+    check(with("pause", false) == "play",
+          "menu music: an old file's built-in 'pause' becomes keep playing");
+    check(with("pause", true) == "pause", "menu music: a chosen 'pause' is kept");
+    check(with("silent", false) == "silent" && with("play", false) == "play",
+          "menu music: other values pass through");
+    bridge::PlaybackOptions chosen;
+    chosen.menu_playback = "pause";
+    bridge::PlaybackOptions again;
+    check(bridge::parse_options_json(bridge::options_to_json(chosen), again) &&
+              again.menu_playback == "pause",
+          "menu music: choosing pause survives a save and load");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::printf("usage: rattle_test <cars.json> [output-folder]\n");
@@ -872,6 +1029,8 @@ int main(int argc, char** argv) {
     car_table_checks(table);
     dataout_checks();
     camera_checks();
+    audio_chain_checks(table);
+    menu_playback_checks();
     chord_checks();
     transport_checks();
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "ALL PASSED", g_failures);

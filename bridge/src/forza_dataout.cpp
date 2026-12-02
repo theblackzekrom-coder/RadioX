@@ -46,11 +46,12 @@ float read_f32(const char* p) {
 ForzaDataOut::~ForzaDataOut() { stop(); }
 
 bool ForzaDataOut::start(uint16_t port, SpeedCallback on_speed,
-                         PacketCallback on_packet) {
+                         PacketCallback on_packet, DatagramCallback on_datagram) {
     if (running_.load(std::memory_order_acquire)) return true;
     port_ = port;
     on_speed_ = std::move(on_speed);
     on_packet_ = std::move(on_packet);
+    on_datagram_ = std::move(on_datagram);
 
     WSADATA wsa{};
     // Ref-counted; harmless if the process already initialized Winsock elsewhere.
@@ -103,10 +104,12 @@ void ForzaDataOut::run() {
     auto last_log = std::chrono::steady_clock::now();
     bool logged_first = false;
     auto handle = [&](int n) {
+        DataOutPacket packet;
+        const bool parsed = parse_dataout_packet(buf, n, packet);
+        if (on_datagram_) on_datagram_(n, parsed);
         if (n < kMinPacketLen) return;
 
-        DataOutPacket packet;
-        if (on_packet_ && parse_dataout_packet(buf, n, packet)) on_packet_(packet);
+        if (on_packet_ && parsed) on_packet_(packet);
 
         int32_t is_race_on = 0;
         std::memcpy(&is_race_on, buf + kOffIsRaceOn, sizeof(is_race_on));

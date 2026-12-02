@@ -35,7 +35,7 @@ struct LanOptions {
 struct PlaybackOptions {
     std::string active_source = "app"; // "app", "spotify", "airplay", "local", "radio", "vanilla"
     std::string locale = "en";
-    std::string menu_playback = "pause"; // "pause" or "silent"
+    std::string menu_playback = "play"; // "play" (default), "pause" or "silent"
     std::string race_start = "next";  // "restart", "next", "ignore", or "smart"
     uint32_t race_start_restart_threshold_s = 20;  // "smart" mode cutoff, 5-60
     // Start each song at a fixed offset (seconds) instead of 0. Spotify/Local

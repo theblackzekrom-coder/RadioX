@@ -11,7 +11,7 @@ cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS ^
   /I"%OUT%\gen" /Fo"%OUT%\\" /Fe"%OUT%\\..\rattle_test.exe" ^
   "%BRIDGE%\tools\rattle_test.cpp" "%BRIDGE%\src\rattle_engine.cpp" ^
-  "%BRIDGE%\src\rattle_controller.cpp" "%BRIDGE%\src\log_file.cpp" ^
+  "%BRIDGE%\src\haptics_hook.cpp" "%BRIDGE%\src\rattle_controller.cpp" "%BRIDGE%\src\log_file.cpp" ^
   "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\camera_tracker.cpp" ^
   "%BRIDGE%\src\options.cpp" "%BRIDGE%\src\transport.cpp" ^
   "%BRIDGE%\src\app_follow.cpp" "%BRIDGE%\src\hud_model.cpp" ^
@@ -31,7 +31,7 @@ cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   "%BRIDGE%\src\forza_dataout.cpp" "%BRIDGE%\src\log_file.cpp" ^
   "%BRIDGE%\src\options.cpp" "%BRIDGE%\src\camera_tracker.cpp" ^
   "%BRIDGE%\src\app_follow.cpp" "%BRIDGE%\src\hud_model.cpp" ^
-  "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\rattle_controller.cpp" ^
+  "%BRIDGE%\src\car_table.cpp" "%BRIDGE%\src\haptics_hook.cpp" "%BRIDGE%\src\rattle_controller.cpp" ^
   "%BRIDGE%\src\rattle_engine.cpp" "%BRIDGE%\src\transport.cpp" ^
   /link user32.lib ws2_32.lib bcrypt.lib iphlpapi.lib advapi32.lib
 if errorlevel 1 exit /b 1

@@ -82,6 +82,7 @@
     <ClCompile Include="src\server_system.cpp" />
     <ClCompile Include="src\input_pump.cpp" />
     <ClCompile Include="src\car_table.cpp" />
+    <ClCompile Include="src\haptics_hook.cpp" />
     <ClCompile Include="src\rattle_controller.cpp" />
     <ClCompile Include="src\rattle_engine.cpp" />
     <ClCompile Include="src\server.cpp" />

@@ -61,6 +61,15 @@ public:
     void set_enabled(bool on) { enabled_.store(on, std::memory_order_relaxed); }
     void set_deadening(float amount01) { deadening_.store(amount01, std::memory_order_relaxed); }
     void set_looseness(float value) { looseness_.store(value, std::memory_order_relaxed); }
+    // From Data Out: how rough the road is (0..1, panels rattle more) and how much
+    // wind and road noise hides the rattles (0..1, 1 = fully hidden).
+    void set_road(float roughness01) { road_.store(roughness01, std::memory_order_relaxed); }
+    void set_masking(float masking01) { masking_.store(masking01, std::memory_order_relaxed); }
+    // Rattle level against the voices' built-in level, in dB.
+    void set_level_db(float db) { level_db_.store(db, std::memory_order_relaxed); }
+    // Rattle bus level against the music, in dB (smoothed; -120 when silent).
+    float rattle_db() const;
+    float level_db() const { return level_db_.load(std::memory_order_relaxed); }
     void set_exterior(bool exterior) { exterior_.store(exterior, std::memory_order_relaxed); }
     void start_test_sweep() { test_requests_.fetch_add(1, std::memory_order_release); }
 
@@ -122,6 +131,11 @@ private:
     std::atomic<bool> exterior_{false};
     std::atomic<float> deadening_{0.0f};
     std::atomic<float> looseness_{1.0f};
+    std::atomic<float> road_{0.0f};
+    std::atomic<float> masking_{0.0f};
+    std::atomic<float> level_db_{6.0f};
+    std::atomic<float> meter_music_{0.0f};
+    std::atomic<float> meter_rattle_{0.0f};
     std::atomic<uint32_t> test_requests_{0};
     std::atomic<uint32_t> test_handled_{0};
     std::atomic<bool> sweep_active_{false};

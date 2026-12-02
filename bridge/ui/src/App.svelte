@@ -31,7 +31,7 @@
   let options  = $derived(s.options ?? {
     activeSource: 'spotify',
     locale: 'en',
-    menuPlayback: 'pause',
+    menuPlayback: 'play',
     raceStartPlayback: 'next',
     raceStartRestartThresholdSeconds: 20,
     volumeNormalization: 'on',
@@ -361,8 +361,10 @@
     'footer.creditWarning': 'Unverified UI credit',
     'options.language': 'Language',
     'options.menuPlayback': 'Menu playback',
+    'options.playMenus': 'Keep playing',
+    'options.playMenusDesc': 'Music carries on in menus and pause (default).',
     'options.pauseMenus': 'Pause in menus',
-    'options.pauseMenusDesc': 'Match vanilla radio behavior.',
+    'options.pauseMenusDesc': 'Stop the music while a menu is open.',
     'options.silentMenus': 'Keep playing silently',
     'options.silentMenusDesc': 'Mute game output while the source advances.',
     'options.raceStart': 'Race start',
@@ -875,7 +877,7 @@
     // audio/behavior options apply — hide the panel + button (same as offline).
     activeSource !== 'vanilla'
   ));
-  let menuPlayback = $derived(pendingMenuPlayback ?? options.menuPlayback ?? 'pause');
+  let menuPlayback = $derived(pendingMenuPlayback ?? options.menuPlayback ?? 'play');
   let raceStartPlayback = $derived(
     pendingRaceStartPlayback ?? options.raceStartPlayback ?? 'next'
   );
@@ -1327,6 +1329,7 @@
   function buildOptionsPayload(overrides = {}) {
     return {
       menuPlayback,
+      menuPlaybackChosen: (overrides.menuPlayback ?? menuPlayback) === 'pause',
       locale: activeLocale,
       raceStartPlayback,
       raceStartRestartThresholdSeconds: raceStartRestartThreshold,
@@ -3555,6 +3558,17 @@
         <div class="options-group">
           <div class="options-title">{t('options.menuPlayback')}</div>
           <div class="segmented" aria-label={t('aria.menuPlaybackBehavior')}>
+            <button class:active={menuPlayback === 'play' || menuPlayback === 'silent'} type="button"
+                    aria-disabled={savingOptions}
+                    onclick={() => setMenuPlayback('play')}>
+              <span class="choice-glass" aria-hidden="true"></span>
+              <span class="choice-icon material-icon" aria-hidden="true">play_circle</span>
+              <span class="choice-text">
+                <span class="choice-label">{t('options.playMenus')}</span>
+                <span class="choice-desc">{t('options.playMenusDesc')}</span>
+              </span>
+              <span class="choice-dot" aria-hidden="true"></span>
+            </button>
             <button class:active={menuPlayback === 'pause'} type="button"
                     aria-disabled={savingOptions}
                     onclick={() => setMenuPlayback('pause')}>
@@ -3563,17 +3577,6 @@
               <span class="choice-text">
                 <span class="choice-label">{t('options.pauseMenus')}</span>
                 <span class="choice-desc">{t('options.pauseMenusDesc')}</span>
-              </span>
-              <span class="choice-dot" aria-hidden="true"></span>
-            </button>
-            <button class:active={menuPlayback === 'silent'} type="button"
-                    aria-disabled={savingOptions}
-                    onclick={() => setMenuPlayback('silent')}>
-              <span class="choice-glass" aria-hidden="true"></span>
-              <span class="choice-icon material-icon" aria-hidden="true">volume_off</span>
-              <span class="choice-text">
-                <span class="choice-label">{t('options.silentMenus')}</span>
-                <span class="choice-desc">{t('options.silentMenusDesc')}</span>
               </span>
               <span class="choice-dot" aria-hidden="true"></span>
             </button>

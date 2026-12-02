@@ -4,8 +4,10 @@
 #pragma once
 
 #include "camera_tracker.h"
+#include "cabin.h"
 #include "car_table.h"
 #include "dataout_packet.h"
+#include "haptics_hook.h"
 #include "rattle_engine.h"
 
 #include <array>
@@ -15,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace bridge::rattle {
@@ -40,7 +43,10 @@ public:
     bool test_active() const { return !suppressed_ && engine_.test_active(); }
 
     // Safe mode: no rattle audio and no screen shake, settings untouched.
-    void set_suppressed(bool on) { suppressed_ = on; }
+    void set_suppressed(bool on) {
+        suppressed_ = on;
+        haptics::Hook::instance().set_safe_mode(on);
+    }
 
     // Loads the CarOrdinal table. Call it only for the game the table is for.
     void load_car_table(const std::filesystem::path& path);
@@ -48,6 +54,7 @@ public:
     // Telemetry thread. ordinal <= 0 is ignored (menus).
     void set_car(int ordinal, int car_class, int cylinders);
     void telemetry(const DataOutPacket& packet);
+    void telemetry_datagram(int length, bool parsed);  // every datagram, even unreadable
     void telemetry_port(uint16_t port);  // before any attempt to open it
     void telemetry_listening(bool listening, uint16_t port);
 
@@ -68,6 +75,8 @@ public:
     // Applies the keys present in a partial JSON update.
     bool apply_json(const std::string& body, std::string& error);
     void start_test() { engine_.start_test_sweep(); }
+    // Controller haptics "Feel test": 10 s of bass sweep and kicks.
+    void start_feel_test() { haptics::Hook::instance().start_feel_test(); }
 
 private:
     struct EmitterSetting {
@@ -77,6 +86,9 @@ private:
     };
 
     void load();
+    void apply_cabin_locked();
+    cabin::Profile cabin_profile_locked(bool* automatic = nullptr) const;
+    void worker();
     bool save_locked() const;
     void push_locked();
     void load_samples();
@@ -89,12 +101,20 @@ private:
 
     std::filesystem::path mod_dir_;
     Engine engine_;
+    cabin::Processor cabin_;
+    haptics::Analyzer analyzer_;
+    std::map<int, int> cabin_profiles_;   // CarOrdinal -> cabin::Profile override
+    float road_ = 0;                      // smoothed road roughness 0..1
+    float last_susp_[4] = {};
+    std::thread worker_;
+    std::atomic<bool> stop_worker_{false};
 
     mutable std::mutex mutex_;
     bool enabled_ = true;
     int deadening_ = 45;       // percent; the default is a moderate rattle
-    // On by default: it only shows where the ReShade add-on is installed.
-    std::atomic<bool> shake_{true};
+    // Experimental and off by default: controller haptics are the main "feel"
+    // effect. It only shows where the ReShade add-on is installed.
+    std::atomic<bool> shake_{false};
     std::atomic<bool> suppressed_{false};
     enum class CameraMode { Auto, Interior, Exterior };
     CameraMode camera_mode_ = CameraMode::Auto;
@@ -104,6 +124,7 @@ private:
     DataOutStats telemetry_;
     bool listening_ = false;
     bool listen_failed_ = false;
+    std::string port_owner_;
     uint16_t port_ = 5300;
     std::array<EmitterSetting, kEmitterCount> emitters_{};
     std::map<int, int> car_profiles_;  // CarOrdinal -> looseness percent

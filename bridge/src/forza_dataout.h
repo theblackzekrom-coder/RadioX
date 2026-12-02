@@ -27,6 +27,8 @@ public:
     using SpeedCallback = std::function<void(float mps)>;
     // Every packet long enough to carry the car fields, menus included.
     using PacketCallback = std::function<void(const DataOutPacket&)>;
+    // Every datagram that arrives: its length and whether it could be read.
+    using DatagramCallback = std::function<void(int length, bool parsed)>;
 
     ForzaDataOut() = default;
     ~ForzaDataOut();
@@ -37,7 +39,7 @@ public:
     // per valid packet with the car speed in m/s (0 while not in a race/freeroam
     // session). Returns false if the socket could not be created/bound.
     bool start(uint16_t port, SpeedCallback on_speed,
-               PacketCallback on_packet = {});
+               PacketCallback on_packet = {}, DatagramCallback on_datagram = {});
 
     // Stop the receive thread and release the socket. Idempotent.
     void stop();
@@ -54,6 +56,7 @@ private:
     uint16_t port_ = 0;
     SpeedCallback on_speed_;
     PacketCallback on_packet_;
+    DatagramCallback on_datagram_;
 };
 
 }  // namespace bridge

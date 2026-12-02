@@ -230,21 +230,65 @@ captured app, the mod leaves the key to Windows.
 
 ## Data Out
 
-Data Out tells the mod which car you drive and whether you are driving.
+Data Out tells the mod which car you drive and whether you are driving. Car
+Audio, the cabin sound and the controller haptics use it.
 
 In FH5: **Settings > HUD and Gameplay > Data Out** – On, IP `127.0.0.1`, port
-`5300`.
+`5300`, and **Car Dash** if there is a packet format choice (the shorter Sled
+format works too; both 232 byte and 311 or 324 byte packets are read).
 
-Open **Car Audio** on the dashboard: packets per second should be well above zero
-while driving, and the car's name appears. To use another port, put the number in
-`radiox\dataout-port.txt` and restart the game.
+If no packets arrive for 5 seconds, **Car Audio** (and the app's Car tab) shows a
+step-by-step setup card. It also tells you when the port is held by another
+program (and names it), or when data arrives but cannot be read (and shows the
+packet length). Packets only flow while you are driving. Once they arrive the
+card is replaced by the detected car, its type and year, and the cabin profile
+chosen for it, so nothing has to be configured by hand. To use another port, put
+the number in `radiox\dataout-port.txt` and restart the game.
 
 ## Car Audio
 
-Bass Rattle is **on** at a moderate level from the first start. **Sound
-deadening** raises the thresholds and lowers the level. Per car, move **This
-car's looseness** to save your own value. Each emitter can be muted or adjusted,
-and **Test rattle sweep** plays all of them (the car must be on Streamer Mode).
+### Controller haptics
+
+The bass of the music is felt in the controller, like a subwoofer. On by default;
+off in menus and in safe mode. The heavy (left) motor follows the 20-80 Hz band
+and kicks, the light (right) motor follows the rattle buzz and a little of each
+kick, shifted by the output latency so the thump lands on the beat.
+
+It never replaces the game's rumble. RadioX redirects the game's call to
+`XInputSetState` and sends the larger of the game's value and the music's, with
+the music stepping back while the game rumbles hard (crashes, off-road). If the
+hook faults, in safe mode and when the game closes, the original function is put
+back and the game's rumble is untouched. If the game does not use XInput rumble,
+haptics stay off and say so. Settings: on/off, intensity, sub versus rattle,
+all bass or kicks only, game rumble priority, off in menus, and **Feel test** (10
+s of sweep and kicks). Wireless controllers use more battery with haptics on.
+
+DualSense: works as rumble through Steam Input or XInput mode. Native audio
+haptics over USB are researched but not built (see the progress report).
+
+### Car-stereo sound
+
+The radio sounds like a car system, by camera. Inside: cabin bass gain (up to
++10 dB below 60 Hz, by cabin profile), a short cabin reflection, a factory-style
+mid scoop, an amp-style compressor, harmonic bass so the low end is perceived on
+TV speakers and headphones, and a ceiling that keeps the output below 0 dBFS.
+Outside: heard through the body, strong low-pass with the bass bleeding out. The
+cross-fade between the two is smooth. The cabin profile (sedan, coupe, hatch,
+truck, convertible, classic or muscle, supercar) is chosen from the car table; you
+can override it per car. **Playing through** sets the preset: TV speakers
+(default), Headphones, Soundbar or speakers with sub, Bass shaker. **Aftermarket
+system** adds a big sub boost.
+
+### Bass rattle
+
+Bass Rattle is **on** at a moderate level from the first start. The rattles are
+mid and high buzz (trim, plate, glass, door panels) triggered by bass at each
+panel's resonance. **Rattle level against the music** is in dB, with a live
+meter. Rough roads (suspension travel and surface rumble from Data Out) make
+panels rattle more, and wind at speed hides them. **Sound deadening** raises the
+thresholds and lowers the level. Per car, move **This car's looseness** to save
+your own value. Each emitter can be muted or adjusted, and **Test rattle sweep**
+plays all of them (the car must be on Streamer Mode).
 
 **Camera mix** is **Auto**: the game does not report its camera, so the mod counts
 presses of the camera controls. Press **F9** after switching the game to its
@@ -262,18 +306,21 @@ game; edit it in `radiox\options.json` with the game closed:
 Optional recorded layers: WAV files (16/24-bit or float, up to 10 s) named
 `trunk.wav`, `plate.wav`, `rear_glass.wav`, `door_left.wav`, `door_right.wav`,
 `dash.wav`, `mirror_left.wav` or `mirror_right.wav` in `radiox\rattles\`.
-Resonance, threshold and decay are in `radiox\rattle.json`.
+Resonance, threshold and decay are in `radiox\rattle.json`, which also holds the
+haptics and cabin settings.
 
-**Screen shake** shakes the car's glass, the mirrors and the screen edges with
-the bass. It needs ReShade with add-on support: the install page sets it up and
-enables the effect (or see `optional\bass-shake`). It is on by default and does
-nothing without ReShade. The window areas are placed by camera, not detected per
-car; adjust them in ReShade's BassShake settings if they miss.
+### Screen shake (experimental)
 
-The rattle follows the bass of whatever is playing: quiet sources are raised
-automatically.
+Off by default. It shakes the car's glass, the mirrors and the screen edges with
+the bass, and needs ReShade with add-on support: the install page sets it up
+(or see `optional\bass-shake`). The window areas are placed by camera, not
+detected per car; adjust them in ReShade's BassShake settings if they miss.
+Controller haptics are the main "feel" effect.
 
 ## Dashboard
+
+Music keeps playing in menus and pause by default. **Menu playback** under the gear
+(options) button has **Pause in menus** if you prefer the original radio behaviour.
 
 - **Top:** Previous, Play/Pause, Next, and skip settings (sliders icon).
 - **Top left:** choose the audio source.

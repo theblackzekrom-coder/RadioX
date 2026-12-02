@@ -696,6 +696,17 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
                 res.set_content(rattle->status_json(), "application/json");
             }
         });
+        svr.Post("/api/haptics/test", [rattle, is_json](
+                     const httplib::Request& req, httplib::Response& res) {
+            if (!is_json(req)) {
+                res.status = 415;
+                res.set_content("{\"error\":\"application/json required\"}",
+                                "application/json");
+                return;
+            }
+            rattle->start_feel_test();
+            res.set_content("{\"ok\":true}", "application/json");
+        });
         svr.Post("/api/rattle/test", [rattle, is_json](
                      const httplib::Request& req, httplib::Response& res) {
             if (!is_json(req)) {

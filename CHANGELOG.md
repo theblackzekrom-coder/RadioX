@@ -2,6 +2,43 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased] - rc3
+
+### Added
+
+- **Controller haptics**: the radio's bass is felt in the controller. A sub-band
+  envelope and kick detector drive the heavy motor, the rattle buzz drives the
+  light motor, aligned to what you hear (output latency compensated, motor
+  spin-up lead). Merged with the game's own rumble through a hook on
+  `XInputSetState`; the game keeps priority on strong events and the hook puts the
+  original function back on any fault, in safe mode and on unload. Settings:
+  on/off (on), intensity, sub versus rattle, kicks only, game priority, off in
+  menus (on), Feel test.
+- **Car-stereo acoustics**: cabin bass gain, early reflections, factory mid scoop,
+  amp-style compressor, psychoacoustic bass and a no-clip ceiling; "through the
+  body" sound in exterior views with smooth cross-fades; cabin profiles chosen
+  from the car table (sedan, coupe, hatch, truck, convertible, classic, supercar)
+  with a per-car override; output presets (TV, headphones, soundbar with sub,
+  bass shaker) and an aftermarket sub option.
+- **Data Out setup card** in the dashboard and the app: steps, port busy (names
+  the other program), unreadable packets (shows the length), and once packets
+  arrive the detected car, type, year and cabin profile. Both Sled (232) and Dash
+  (311, 324) packet lengths are read.
+- **Rattle level in dB** against the music, with a meter; rough roads (suspension
+  travel and surface rumble) raise rattling and wind masks it at speed.
+- Tests: haptics (stand-in game calling `XInputSetState`), cabin filters, packet
+  lengths, rattle levels, menu-playback migration, and a headless test that clicks
+  every top-level dashboard button.
+
+### Changed
+
+- **Music keeps playing in menus and pause** again. "Pause in menus" is an opt-in
+  setting. Older settings files that only held "pause" as the built-in default are
+  read as "keep playing".
+- **Screen shake is experimental and off by default.**
+- The test script skips the tests that use the game's port or follow its process
+  while the game is running.
+
 ## [1.0.0-rc2] - 2026-12-01
 
 Second release candidate. Please report problems with a debug bundle.

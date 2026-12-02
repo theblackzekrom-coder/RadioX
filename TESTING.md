@@ -1,7 +1,9 @@
 # RadioX in-game test checklist – 1.0.0-rc2
 
-**Redone since that run, check again:** the smaller HUD, bass sensitivity and the
-window shake.
+**New since that run, check them (section 6):** menu music, the dashboard gear
+button, Data Out setup help, controller haptics, cabin acoustics, rattle level and
+road response. Also redone: the smaller HUD and bass sensitivity. Screen shake is
+now experimental and off by default.
 
 **Already seen working once** (1 December 2026, FH5 Steam, ReShade on, HDR
 display, Tidal): install over spotify-radio from the app, startup without safe
@@ -159,18 +161,27 @@ resolution. Stutter or flicker → set it Off and say whether that fixes it.
 
 ## 6. Car Audio
 
-### 6a. Data Out and car name
+Play **offline / single-player** only. Haptics and the cabin sound were built and
+tested offline without the game running (stand-in game, synthetic and captured
+audio); nothing in this section has been checked inside FH5 yet. Use a bass-heavy
+song (Avalon) and the 1997 Volvo 850 R for the ear tests.
 
-- [ ] FH5: **Settings > HUD and Gameplay > Data Out** On, `127.0.0.1`, port
-      `5300`.
-- [ ] Drive, then open **Car Audio**.
-- [ ] **Expect:** packets per second well above 0, "Last car ID" set, and the
-      right year, make and model.
-- [ ] Change car. **Expect:** the name follows.
+### 6a. Data Out setup card
 
-**If it fails:** "No Data Out packets" → recheck the settings, close telemetry
-tools, restart the game; send the bundle. Wrong or missing name → send me the car
-you drove and the ID shown.
+- [ ] Open **Car Audio** before turning Data Out on. **Expect:** a "Set up Data
+      Out" card with five steps and the port; the same card in the app's Car tab.
+- [ ] Follow it: FH5 **Settings > HUD and Gameplay > Data Out** On, IP
+      `127.0.0.1`, port `5300`, packet format **Car Dash** if there is a choice.
+- [ ] Drive. **Expect:** within a second the card disappears and a line shows the
+      detected car, its type and year, and "Cabin profile: ..." (the Volvo says
+      Sedan). You should not have to configure anything by hand.
+- [ ] Pause the game for 5 s. **Expect:** the card returns (packets only flow while
+      driving) and goes away when you drive again.
+- [ ] Optional: close the card's cause on purpose (run another tool on port 5300
+      and restart the game). **Expect:** it names the program holding the port.
+
+**If it fails:** "cannot be read: N bytes" → send me N and the format you chose.
+Nothing arrives → recheck the steps, close telemetry tools, restart the game.
 
 ### 6b. Camera order calibration
 
@@ -187,7 +198,56 @@ differs) in `GAME\radiox\options.json` using `chase_near`, `chase_far`,
 `driver`, `cockpit`, `hood`, `bumper`, and retest. **Send me that order** so I can
 make it the default.
 
-### 6c. Bass Rattle by ear – three cars
+### 6c. Music in menus
+
+- [ ] With the radio playing, open the pause menu and the map. **Expect:** the
+      music keeps playing (this is the default again).
+- [ ] Dashboard gear > Menu playback > **Pause in menus**, open a menu.
+      **Expect:** it pauses; resume when closed. Switch back to **Keep playing**.
+
+### 6d. The settings (gear) button
+
+- [ ] Click the gear at the bottom right of the dashboard. **Expect:** the full
+      options panel opens (language, menu playback, race start, equalizer...).
+      Check it with the Car Audio, HUD and Safety panels open too.
+
+**If it fails:** tell me what happens (nothing, a blank panel, an error) and whether
+the game was running and attached. The gear only shows while the game is attached
+to the mod.
+
+### 6e. Controller haptics
+
+Use an Xbox controller (or a DualSense in Steam Input / XInput mode).
+
+- [ ] Car Audio > Controller haptics: **on**, status "Hooked into the game's
+      rumble" once you are driving. If it says "does not use XInput rumble", stop
+      here and send the bundle: nothing was changed.
+- [ ] **Feel test (10 s)**: a rising pulse sweep, then kicks. **Expect:** heavy
+      pulses in the left motor, buzz in the right, then four to six kicks.
+- [ ] Drive with Avalon. **Expect:** bass thumps in your hands on the beat (not
+      after it). Raise **Intensity**; try **Kicks only** and **Sub vs rattle**.
+- [ ] **Crash into a wall.** **Expect:** the game's own heavy rumble dominates and
+      the music rumble steps back; it returns a moment later.
+- [ ] Drive off-road. **Expect:** the game's rumble stays obvious.
+- [ ] Open the pause menu. **Expect:** haptics stop (Off in menus is on).
+- [ ] Safe mode (Ctrl+Shift+F12): haptics stop; the game's rumble is unchanged.
+- [ ] Wireless: note the battery drain.
+
+**If it fails:** nothing felt → status text and bundle. Rumble feels late or early
+→ send me which, I will move the latency setting (`haptics.latencyMs`). Rumble
+flickers or fights the game → switch haptics off and send the bundle.
+
+### 6f. Interior and exterior sound
+
+- [ ] Camera Auto. Chase view: the music sounds muffled, as if heard through the
+      body; bass bleeds out.
+- [ ] Tab to the driver view: fuller, more bass, a little room. Switch back and
+      forth: the change is smooth, with no click.
+- [ ] Convertible (e.g. a Spyder): little cabin gain, more outside sound.
+- [ ] Cabin profile line shows the chosen profile; try an override.
+- [ ] No clipping or pumping on loud songs.
+
+### 6g. Rattles by ear
 
 Use a bass-heavy song. On each car, listen from the driver view and the chase
 view.
@@ -198,16 +258,23 @@ view.
 | 2018 McLaren 720S Coupé (modern supercar) | about 50% | subtle, rare |
 | 2017 Ford F-150 Raptor (truck) | about 125% (one listing of this truck uses the class fallback) | in between, closer to the Charger |
 
+- [ ] Volvo 850 R, interior, Avalon: rattles **clearly audible** but not silly.
+      If not, move **Rattle level against the music** (default +6 dB) and tell me
+      the value that sounds right.
 - [ ] Interior: doors, dash and mirrors audible. Exterior: duller, trunk and
-      plate.
+      plate more prominent.
+- [ ] Rough road (gravel, bumps): more rattle, even at lower volume. At high speed
+      the rattles get harder to hear.
 - [ ] Rattles stop when the music pauses and never sound on other stations.
 - [ ] **Test rattle sweep** is audible and clean (no clicks or crackle).
-- [ ] Switch **Bass rattle** off and on.
 - [ ] No frame drops or audio dropouts with it on.
 
-**If it fails:** too strong or weak → note the deadening value that sounds right
-and which emitters annoy you. Crackle or dropouts → send the bundle and say
-whether it stops with rattle off.
+### 6h. Output presets
+
+- [ ] **Playing through**: TV speakers (default), Headphones, Soundbar or speakers
+      with sub, Bass shaker. Each should sound sensible, none should clip.
+- [ ] **Aftermarket system** adds a big sub boost; switch it off again.
+- [ ] On TV speakers the bass should be perceivable (harmonics), not only felt.
 
 ## 7. Safe mode hotkey
 
@@ -236,7 +303,7 @@ under the sliders icon, send the bundle.
 networks? send the bundle and the address shown. **Dashboard opens on the phone
 without a PIN → stop, switch LAN off and tell me.**
 
-## 9. Screen shake (optional, last)
+## 9. Screen shake (experimental, optional, last)
 
 - [ ] Follow the README in `GAME\optional\bass-shake\`.
 - [ ] Switch **Screen shake** on under Car Audio, enable BassShake in ReShade,

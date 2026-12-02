@@ -145,6 +145,14 @@ export component MainWindow inherits Window {
     in property <[float]> meters;
     in property <string> data-out;
     in property <bool> testing;
+    in-out property <bool> haptics-on;
+    in-out property <float> haptics-intensity;
+    in property <string> haptics-note;
+    in property <string> cabin-line;
+    in property <string> cabin-output;
+    callback haptics-set(string, string);
+    callback cabin-set(string, string);
+    callback feel-test;
     callback car-set(string, string);
     callback emitter-set(string, string, string);
     callback car-test;
@@ -351,6 +359,19 @@ export component MainWindow inherits Window {
             if root.car-known && root.car-saved: Choice { text: "Back to automatic"; clicked => { root.car-set("carLooseness", "null"); } }
             Heading { text: "Data Out"; }
             Note { text: root.data-out; }
+            if root.cabin-line != "": Note { text: root.cabin-line; }
+            Heading { text: "Controller haptics"; }
+            Setting { label: "Feel the bass in the controller"; Switch { checked <=> root.haptics-on; toggled => { root.haptics-set("enabled", self.checked ? "true" : "false"); } } }
+            SliderSetting { label: "Intensity"; unit: "%"; minimum: 0; maximum: 200; value <=> root.haptics-intensity; done(v) => { root.haptics-set("intensity", "" + round(v)); } }
+            Choice { text: "Feel test (10 s)"; clicked => { root.feel-test(); } }
+            Note { text: root.haptics-note; }
+            Heading { text: "Playing through"; }
+            HorizontalLayout { spacing: 6px;
+                Choice { text: "TV"; chosen: root.cabin-output == "tv"; clicked => { root.cabin-set("output", "tv"); } }
+                Choice { text: "Headphones"; chosen: root.cabin-output == "headphones"; clicked => { root.cabin-set("output", "headphones"); } }
+                Choice { text: "Sub"; chosen: root.cabin-output == "sub"; clicked => { root.cabin-set("output", "sub"); } }
+                Choice { text: "Shaker"; chosen: root.cabin-output == "shaker"; clicked => { root.cabin-set("output", "shaker"); } }
+            }
             Heading { text: "Emitters"; }
             for emitter[index] in root.emitters: VerticalLayout {
                 HorizontalLayout { spacing: 8px;
@@ -370,7 +391,7 @@ export component MainWindow inherits Window {
                 }
             }
             Choice { text: root.testing ? "Sweeping..." : "Test rattle sweep"; height: 38px; usable: !root.testing; clicked => { root.car-test(); } }
-            Setting { label: "Screen shake (needs ReShade)"; Switch { checked <=> root.shake; toggled => { root.car-set("shake", self.checked ? "true" : "false"); } } }
+            Setting { label: "Screen shake (experimental, needs ReShade)"; Switch { checked <=> root.shake; toggled => { root.car-set("shake", self.checked ? "true" : "false"); } } }
         }
 
         if root.connected && root.page == 3: Page {

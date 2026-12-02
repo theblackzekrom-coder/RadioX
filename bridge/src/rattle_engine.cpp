@@ -54,6 +54,13 @@ void Engine::Biquad::bandpass(float hz, float q) {
     a2 = (1.0f - alpha) / a0;
 }
 
+float Engine::rattle_db() const {
+    const float m = meter_music_.load(std::memory_order_relaxed);
+    const float r = meter_rattle_.load(std::memory_order_relaxed);
+    if (m < 1.0e-9f || r < 1.0e-12f) return -120.0f;
+    return 10.0f * std::log10(r / m);
+}
+
 Engine::Engine() {
     for (int i = 0; i < kEmitterCount; ++i) {
         const auto& spec = kEmitters[i];
@@ -113,7 +120,14 @@ void Engine::process(float* buffer, size_t frames, int channels) {
     quiet_ = false;
 
     const float deadening = std::clamp(deadening_.load(std::memory_order_relaxed), 0.0f, 1.0f);
-    const float looseness = std::clamp(looseness_.load(std::memory_order_relaxed), 0.1f, 2.0f);
+    // A rough road shakes loose panels; wind and road noise hide the result.
+    const float road = std::clamp(road_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float masking = 1.0f - 0.65f * std::clamp(masking_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float looseness = std::clamp(looseness_.load(std::memory_order_relaxed) * (1.0f + 0.8f * road),
+                                       0.1f, 2.0f);
+    const float voice_gain = kVoiceGain * masking *
+        std::pow(10.0f, std::clamp(level_db_.load(std::memory_order_relaxed), -24.0f, 12.0f) / 20.0f);
+    double music_acc = 0.0, rattle_acc = 0.0;
     const bool exterior = exterior_.load(std::memory_order_relaxed);
 
     struct Block {
@@ -257,7 +271,7 @@ void Engine::process(float* buffer, size_t frames, int channels) {
                 if (v.sample_pos >= s->frames) v.sample_pos = 0;
                 voice += s->data[v.sample_pos++] * (0.4f + 0.6f * hit);
             }
-            voice *= v.intensity * v.gain * kVoiceGain;
+            voice *= v.intensity * v.gain * voice_gain;
             bus_left += voice * spec.pan_left;
             bus_right += voice * spec.pan_right;
         }
@@ -269,6 +283,9 @@ void Engine::process(float* buffer, size_t frames, int channels) {
             bus_right = lowpass_[1];
         }
 
+        music_acc += static_cast<double>(mono) * mono;
+        rattle_acc += 0.5 * (static_cast<double>(bus_left) * bus_left +
+                             static_cast<double>(bus_right) * bus_right);
         if (channels == 1) {
             frame[0] = soft_limit(frame[0] + tone + 0.5f * (bus_left + bus_right));
         } else {
@@ -280,6 +297,13 @@ void Engine::process(float* buffer, size_t frames, int channels) {
         }
     }
 
+    if (frames) {
+        const float a = 0.05f;  // smoothing across blocks
+        meter_music_.store(meter_music_.load(std::memory_order_relaxed) * (1 - a) +
+                           a * static_cast<float>(music_acc / frames), std::memory_order_relaxed);
+        meter_rattle_.store(meter_rattle_.load(std::memory_order_relaxed) * (1 - a) +
+                            a * static_cast<float>(rattle_acc / frames), std::memory_order_relaxed);
+    }
     for (int i = 0; i < kEmitterCount; ++i) {
         activity_[i].store(block[i].peak, std::memory_order_relaxed);
         frequency_[i].store(voices_[i].bass_hz, std::memory_order_relaxed);

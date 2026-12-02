@@ -213,13 +213,16 @@ void default_checks() {
         const std::string status = c.status_json();
         check(contains(status, "\"enabled\":true"), "Bass Rattle on by default");
         check(contains(status, "\"deadening\":45"), "at a moderate level");
-        check(contains(status, "\"shake\":true") && c.screen_shake(),
-              "screen shake on by default (it needs the ReShade add-on to show)");
+        check(contains(status, "\"shake\":false") && !c.screen_shake(),
+              "screen shake is experimental and off by default");
+        check(contains(status, "\"enabled\":true") && contains(status, "\"haptics\""),
+              "controller haptics and cabin settings are reported");
         check(contains(status, "\"cameraMode\":\"auto\""), "camera mix Auto");
         std::string error;
-        check(c.apply_json("{\"shake\":false}", error) && !c.screen_shake() &&
+        check(c.apply_json("{\"shake\":true}", error) && c.screen_shake() &&
+                  c.apply_json("{\"shake\":false}", error) && !c.screen_shake() &&
                   c.apply_json("{\"shake\":true}", error) && c.screen_shake(),
-              "screen shake can be switched off and on");
+              "screen shake can be switched on and off");
         std::vector<float> loud(2048), copy;
         for (size_t i = 0; i < 1024; ++i) {
             loud[i * 2] = loud[i * 2 + 1] = static_cast<float>(

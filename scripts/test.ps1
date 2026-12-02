@@ -19,6 +19,13 @@ $output = Join-Path $probe 'test-output'
 if (Test-Path $output) { Remove-Item -Recurse -Force $output }
 New-Item -ItemType Directory -Force $output | Out-Null
 $results = [ordered]@{}
+# While the game is open, the tests that use its port or follow its process are
+# skipped (never run against a live game session).
+$gameRunning = [bool](Get-Process -Name 'ForzaHorizon*' -ErrorAction SilentlyContinue)
+function Skip-Test([string]$Name) {
+    Write-Host "== $Name (skipped: the game is running)"
+    $script:results[$Name] = [pscustomobject]@{ Test = $Name; Passed = 0; Failed = 0; Result = 'skipped (game running)' }
+}
 
 function Invoke-Test([string]$Name, [scriptblock]$Body) {
     Write-Host "== $Name"
@@ -39,11 +46,13 @@ Invoke-Test 'engine-and-skip' {
     & (Join-Path $probe 'rattle_test.exe') (Join-Path $Root 'bridge\data\cars.json')
 }
 Invoke-Test 'safety-and-access' { & (Join-Path $probe 'safety_test.exe') }
+Invoke-Test 'haptics' { & (Join-Path $probe 'haptics_test.exe') }
+Invoke-Test 'cabin-acoustics' { & (Join-Path $probe 'cabin_test.exe') }
 Invoke-Test 'sources-and-hud' {
     & (Join-Path $probe 'hud_test.exe') (Join-Path $output 'hud')
 }
 # The block sees Invoke-Test's variables, so the loop uses its own name.
-foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app', 'hud_live') {
+foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app', 'hud_live', 'buttons') {
     Invoke-Test "dashboard-$suite" {
         & node (Join-Path $Root "tests\ui\$suite.mjs") (Join-Path $output $suite)
     }
@@ -82,15 +91,15 @@ Invoke-Test 'app-resources' {
 }
 
 # The app's buttons, tray, single instance and start with the game.
-Invoke-Test 'app-behaviour' {
+if ($gameRunning) { Skip-Test 'app-behaviour' } else { Invoke-Test 'app-behaviour' {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'tests\app\behaviour.ps1') `
         -Out (Join-Path $output 'app-behaviour')
-}
+} }
 
 # The built version.dll itself, in a stand-in process in a temporary folder.
-Invoke-Test 'dll-smoke' {
+if ($gameRunning) { Skip-Test 'dll-smoke' } else { Invoke-Test 'dll-smoke' {
     & node (Join-Path $Root 'tests\dll\smoke.mjs') (Join-Path $output 'dll')
-}
+} }
 
 # The screen shake shader, compiled with ReShade's own effect compiler.
 Invoke-Test 'shader-compile' {
@@ -147,6 +156,7 @@ Invoke-Test 'build-outputs' {
 
 $results.Values | Format-Table -AutoSize | Out-String | Write-Host
 Write-Host "Logs and screenshots: $output"
-$bad = @($results.Values | Where-Object { $_.Result -ne 'ok' })
+$skipped = @($results.Values | Where-Object { $_.Result -like 'skipped*' })
+$bad = @($results.Values | Where-Object { $_.Result -ne 'ok' -and $_.Result -notlike 'skipped*' })
 if ($bad) { throw "Tests failed: $(($bad | ForEach-Object { $_.Test }) -join ', ')" }
-Write-Host ('All tests passed ({0} checks).' -f ($results.Values | Measure-Object Passed -Sum).Sum)
+Write-Host ('All tests that ran passed ({0} checks){1}.' -f ($results.Values | Measure-Object Passed -Sum).Sum, $(if ($skipped) { ', ' + $skipped.Count + ' skipped because the game is running' } else { '' }))

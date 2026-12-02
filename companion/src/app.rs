@@ -230,16 +230,38 @@ fn show_rattle(w: &MainWindow, r: Value) {
     w.set_looseness(number(&car["looseness"]));
     w.set_testing(r["testing"] == true);
     let data = &r["dataOut"];
+    let silent_ms = data["lastAgeMs"].as_i64().unwrap_or(-1);
     w.set_data_out(if data["failed"] == true {
-        format!("Could not open UDP port {}.", data["port"]).into()
+        match data["portOwner"].as_str() {
+            Some(owner) if !owner.is_empty() => format!(
+                "UDP port {} is in use by {owner}. Close it or use another port.",
+                data["port"]
+            ),
+            _ => format!("UDP port {} is in use by another program.", data["port"]),
+        }
+        .into()
     } else if data["listening"] != true {
         "Listening starts when Bass rattle is on.".into()
-    } else if data["stale"] == true {
-        format!(
-            "No packets. Check Data Out in game: 127.0.0.1:{}.",
+    } else if !(0..5000).contains(&silent_ms) {
+        // The step-by-step card, shown whenever no packets arrived for 5 seconds.
+        let mut card = format!(
+            "Set up Data Out in Forza Horizon 5:
+1. Settings > HUD and Gameplay.
+2. Data Out: On.
+3. Data Out IP Address: 127.0.0.1.
+4. Data Out IP Port: {}.
+5. Packet format: Car Dash if offered (Sled also works).
+Packets only flow while you are driving.",
             data["port"]
-        )
-        .into()
+        );
+        if data["unparsed"].as_i64().unwrap_or(0) > 0 && data["total"].as_i64().unwrap_or(0) == 0 {
+            card.push_str(&format!(
+                "
+Data is arriving but cannot be read: {} bytes per packet (232, 311 or 324 expected).",
+                data["unparsedLength"]
+            ));
+        }
+        card.into()
     } else {
         format!(
             "{} packets per second, last car ID {}",
@@ -247,6 +269,37 @@ fn show_rattle(w: &MainWindow, r: Value) {
         )
         .into()
     });
+    w.set_cabin_line(if ordinal > 0 {
+        format!(
+            "{} ({}), cabin profile: {}",
+            car["name"].as_str().unwrap_or("-"),
+            car["type"].as_str().unwrap_or("-"),
+            r["cabin"]["profileName"].as_str().unwrap_or("-")
+        )
+        .into()
+    } else {
+        "".into()
+    });
+    w.set_cabin_output(text(&r["cabin"]["output"]));
+    let hs = &r["hapticsSettings"];
+    w.set_haptics_on(hs["enabled"] == true);
+    w.set_haptics_intensity(number(&hs["intensity"]));
+    w.set_haptics_note(
+        (match r["haptics"]["state"].as_str() {
+            Some("active") => "Hooked into the game's rumble.".to_string(),
+            Some("waiting for the game") => "Hooked, waiting for the game to rumble.".to_string(),
+            Some("safe") => "Off in safe mode.".to_string(),
+            Some("fault") => format!(
+                "Disabled after a fault; the game's rumble is untouched: {}",
+                r["haptics"]["fault"].as_str().unwrap_or("")
+            ),
+            Some("not hooked") => {
+                "The game does not use XInput rumble here, so haptics are off.".to_string()
+            }
+            _ => "Off.".to_string(),
+        } + " Wireless controllers use more battery with haptics on.")
+            .into(),
+    );
     let emitters: Vec<Emitter> = r["emitters"]
         .as_array()
         .map(|list| {
@@ -616,6 +669,36 @@ fn wire(window: &MainWindow, app: &App) {
             );
         }
     );
+    on!(
+        on_haptics_set,
+        app,
+        |key: SharedString, value: SharedString| {
+            let typed = if key == "enabled" {
+                json!(value == "true")
+            } else {
+                value.parse::<i64>().map_or(Value::Null, Value::from)
+            };
+            app.send(
+                "/api/rattle",
+                json!({ "haptics": { key.as_str(): typed } }),
+                show_rattle,
+            );
+        }
+    );
+    on!(
+        on_cabin_set,
+        app,
+        |key: SharedString, value: SharedString| {
+            app.send(
+                "/api/rattle",
+                json!({ "cabin": { key.as_str(): value.as_str() } }),
+                show_rattle,
+            );
+        }
+    );
+    on!(on_feel_test, app, || {
+        app.send("/api/haptics/test", json!({}), |_, _| {});
+    });
     on!(on_car_test, app, || {
         app.send("/api/rattle/test", json!({}), |w, _| w.set_testing(true));
     });

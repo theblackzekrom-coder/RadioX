@@ -22,8 +22,8 @@ await run(async () => {
   check(await js(`document.querySelectorAll('.rattle-panel li').length`) === 8, 'eight emitters listed');
 
   let first = await api();
-  check(first.enabled === true && first.deadening === 45 && first.shake === true,
-    'defaults: rattle on and moderate, screen shake on');
+  check(first.enabled === true && first.deadening === 45 && first.shake === false,
+    'defaults: rattle on and moderate, screen shake off (experimental)');
   await js(`document.querySelector('.rattle-panel .switch input').click()`);
   await sleep(500);
   check((await api()).enabled === false, 'enable switch reaches the mod');
@@ -32,17 +32,17 @@ await run(async () => {
   check((await api()).enabled === true, 'and back on');
   await js(`document.querySelector('.rattle-panel [data-key="shake"]').click()`);
   await sleep(500);
-  check((await api()).shake === false, 'screen shake can be switched off');
+  check((await api()).shake === true, 'screen shake can be switched on');
   await js(`document.querySelector('.rattle-panel [data-key="shake"]').click()`);
   await sleep(500);
-  check((await api()).shake === true, 'and on');
+  check((await api()).shake === false, 'and off');
   await js(`(() => { const r = document.querySelector('.rattle-panel input[type=range]');
     r.value = 40; r.dispatchEvent(new Event('input', {bubbles:true})); r.dispatchEvent(new Event('change', {bubbles:true})); })()`);
   await sleep(500);
   check((await api()).deadening === 40, 'deadening slider saves');
   const panel = () => js(`document.querySelector('.rattle-panel').innerText`);
-  const segment = (i) => js(`[...document.querySelectorAll('.segments button')][${i}].click()`);
-  check(await js(`document.querySelectorAll('.segments button').length`) === 3 &&
+  const segment = (i) => js(`[...document.querySelector('.segments').querySelectorAll('button')][${i}].click()`);
+  check(await js(`document.querySelector('.segments').querySelectorAll('button').length`) === 3 &&
     (await api()).cameraMode === 'auto', 'camera defaults to Auto, with manual choices');
   check((await panel()).includes('Tracking: Chase (far) (exterior mix)'), 'tracked camera shown');
   await segment(1);
@@ -60,7 +60,21 @@ await run(async () => {
   // ---- Data Out: real UDP packets into the mod's listener -------------------
   const warning = 'No Data Out packets \u2014 check in-game settings (127.0.0.1:5391)';
   check((await panel()).includes(warning), 'warning shown before any packet');
+  // ---- the setup card ----------------------------------------------------------
+  const card = () => js(`document.querySelector('[data-key="dataout-setup"]')?.innerText ?? ''`);
+  const cardText = await card();
+  check(cardText.includes('Data Out On') && cardText.includes('127.0.0.1') &&
+    cardText.includes('5391') && cardText.includes('Settings > HUD and Gameplay') &&
+    cardText.includes('Car Dash'), 'setup card lists every step with the port');
+  check(cardText.includes('while you are driving'), 'and says packets only flow while driving');
+  check(!(await js(`!!document.querySelector('[data-key="setup-unreadable"]')`)),
+    'no unreadable-data message before any datagram');
   const udp = createSocket('udp4');
+  // Datagrams too short to read: the card names the length.
+  for (let i = 0; i < 6; i++) udp.send(Buffer.alloc(100), 5391, '127.0.0.1');
+  await sleep(900);
+  check((await js(`document.querySelector('[data-key="setup-unreadable"]')?.innerText ?? ''`)).includes('100 bytes'),
+    'unreadable datagrams: the card shows the packet length (100 bytes)');
   let feed;
   const drive = (ordinal, raceOn = 1, carClass = 1, cylinders = 8) => {
     clearInterval(feed);
@@ -83,6 +97,12 @@ await run(async () => {
   check(seenText.includes('1969 Toyota 2000GT') && seenText.includes('Rare Classics'),
     'car name and type on the panel');
   check(!seenText.includes(warning), 'warning cleared');
+  check(!(await card()), 'setup card disappears once packets arrive');
+  const connected = await js(`document.querySelector('[data-key="dataout-connected"]')?.innerText ?? ''`);
+  check(connected.includes('1969 Toyota 2000GT') && connected.includes('Rare Classics') &&
+    connected.includes('1969') && connected.includes('Cabin profile: Classic / muscle'),
+    'connected line shows car, type, year and the cabin profile');
+  check(s0.cabin.profile === 'classic' && s0.cabin.auto === true, 'cabin profile chosen without any configuration');
   check(await js(`document.querySelector('.last-car').textContent`) === '247' &&
     Number(await js(`document.querySelector('.pps').textContent`)) > 20, 'diagnostic values shown');
   await shot('ui-car.png');
@@ -95,6 +115,63 @@ await run(async () => {
   await js(`document.querySelector('.rattle-panel .link').click()`);
   await sleep(500);
   check((await api()).car.basis === 'table', 'Automatic returns to the table value');
+
+  // ---- controller haptics and cabin controls ---------------------------------------
+  const click = (sel) => js(`document.querySelector('${sel}').click()`);
+  const range = (sel, value) => js(`(() => { const r = document.querySelector('${sel}'); r.value = ${value};
+    r.dispatchEvent(new Event('input', {bubbles:true})); r.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+  s0 = await api();
+  check(s0.hapticsSettings.enabled === true && s0.hapticsSettings.offInMenus === true &&
+    s0.hapticsSettings.intensity === 100, 'haptics default on, off in menus, intensity 100');
+  await click('[data-key="haptics-enabled"]');
+  await sleep(400);
+  check((await api()).hapticsSettings.enabled === false, 'haptics switch reaches the mod');
+  await click('[data-key="haptics-enabled"]');
+  await range('[data-key="haptics-intensity"]', 140);
+  await range('[data-key="haptics-balance"]', 70);
+  await range('[data-key="haptics-priority"]', 40);
+  await click('[data-key="haptics-mode-kicks"]');
+  await click('[data-key="haptics-menus"]');
+  await sleep(700);
+  s0 = await api();
+  check(s0.hapticsSettings.intensity === 140 && s0.hapticsSettings.balance === 70 &&
+    s0.hapticsSettings.gamePriority === 40 && s0.hapticsSettings.mode === 'kicks' &&
+    s0.hapticsSettings.offInMenus === false && s0.hapticsSettings.enabled === true,
+    'intensity, balance, priority, kicks only and menus all save');
+  await click('[data-key="haptics-mode-all"]');
+  await click('[data-key="haptics-menus"]');
+  await range('[data-key="haptics-intensity"]', 100);
+  await click('[data-key="haptics-test"]');
+  await sleep(600);
+  check((await api()).haptics.feelTest === true, 'Feel test button starts the 10 s test');
+  check((await js(`document.querySelector('[data-key="haptics"]').innerText`)).includes('battery'),
+    'battery note for wireless controllers is shown');
+  await shot('ui-haptics.png');
+  await js(`document.querySelector('[data-key="cabin-output"]').value = 'headphones';
+    document.querySelector('[data-key="cabin-output"]').dispatchEvent(new Event('change', {bubbles:true}))`);
+  await click('[data-key="cabin-aftermarket"]');
+  await sleep(500);
+  s0 = await api();
+  check(s0.cabin.output === 'headphones' && s0.cabin.aftermarket === true, 'output preset and aftermarket save');
+  await js(`document.querySelector('[data-key="cabin-profile"]').value = 'convertible';
+    document.querySelector('[data-key="cabin-profile"]').dispatchEvent(new Event('change', {bubbles:true}))`);
+  await sleep(500);
+  s0 = await api();
+  check(s0.cabin.profile === 'convertible' && s0.cabin.auto === false, 'cabin profile override per car');
+  await js(`document.querySelector('[data-key="cabin-profile"]').value = 'auto';
+    document.querySelector('[data-key="cabin-profile"]').dispatchEvent(new Event('change', {bubbles:true}))`);
+  await js(`document.querySelector('[data-key="cabin-output"]').value = 'tv';
+    document.querySelector('[data-key="cabin-output"]').dispatchEvent(new Event('change', {bubbles:true}))`);
+  await click('[data-key="cabin-aftermarket"]');
+  await range('[data-key="rattle-level-slider"]', 0);
+  await sleep(600);
+  s0 = await api();
+  check(s0.rattleLevelDb === 0 && s0.cabin.output === 'tv' && s0.cabin.aftermarket === false &&
+    s0.cabin.auto === true, 'rattle level in dB saves and presets return to defaults');
+  await range('[data-key="rattle-level-slider"]', 6);
+  await sleep(400);
+  check((await panel()).includes('Screen shake (experimental)'), 'screen shake is labelled experimental');
+  check((await panel()).includes('Cabin profile: Classic / muscle'), 'chosen cabin profile is shown');
 
   drive(999999);
   await sleep(700);

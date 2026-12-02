@@ -3,6 +3,7 @@
 #include "guard.h"
 #include "json_lite.h"
 #include "log_file.h"
+#include "port_owner.h"
 #include "rattle_shared.h"
 
 #include <Windows.h>
@@ -42,6 +43,56 @@ int emitter_index(const std::string& id) {
         if (id == kEmitters[i].id) return i;
     }
     return -1;
+}
+
+const char* output_id(int output) { return cabin::output_spec(static_cast<cabin::Output>(output)).id; }
+int output_from_id(const std::string& id, int fallback) {
+    for (int i = 0; i < 4; ++i) {
+        if (id == output_id(i)) return i;
+    }
+    return fallback;
+}
+int profile_from_id(const std::string& id) {
+    for (int i = 0; i < 7; ++i) {
+        if (id == cabin::spec(static_cast<cabin::Profile>(i)).id) return i;
+    }
+    return -1;
+}
+
+// "haptics" and "cabin" objects, shared by load and the HTTP update.
+void read_audio_settings(const Json& root, haptics::Settings& h, cabin::Settings& c, Engine& engine,
+                         std::map<int, int>* profiles, std::string* error) {
+    float value = 0;
+    bool flag = false;
+    if (const Json* o = root.get("haptics")) {
+        if (bool_in(*o, "enabled", flag)) h.enabled = flag;
+        if (number_in(*o, "intensity", 0, 200, value)) h.intensity = value / 100.0f;
+        if (number_in(*o, "balance", 0, 100, value)) h.sub_vs_rattle = value / 100.0f;
+        if (number_in(*o, "gamePriority", 0, 100, value)) h.game_priority = value / 100.0f;
+        if (number_in(*o, "latencyMs", 0, 400, value)) h.latency_ms = value;
+        if (number_in(*o, "leadMs", 0, 120, value)) h.lead_ms = value;
+        if (bool_in(*o, "offInMenus", flag)) h.off_in_menus = flag;
+        if (bool_in(*o, "kickOnTriggers", flag)) h.kick_on_triggers = flag;
+        if (const Json* mode = o->get("mode")) {
+            h.mode = mode->text == "kicks" ? static_cast<int>(haptics::Mode::KicksOnly)
+                                           : static_cast<int>(haptics::Mode::AllBass);
+        }
+    }
+    if (const Json* o = root.get("cabin")) {
+        if (bool_in(*o, "enabled", flag)) c.enabled = flag;
+        if (bool_in(*o, "aftermarket", flag)) c.aftermarket = flag;
+        if (number_in(*o, "amount", 0, 150, value)) c.amount = value / 100.0f;
+        if (const Json* out = o->get("output")) {
+            const int i = output_from_id(out->text, -1);
+            if (i < 0) {
+                if (error) *error = "output must be tv, headphones, sub or shaker";
+            } else {
+                c.output = i;
+            }
+        }
+    }
+    if (number_in(root, "rattleLevelDb", -24, 12, value)) engine.set_level_db(value);
+    (void)profiles;
 }
 
 uint32_t le32(const unsigned char* p) {
@@ -162,9 +213,19 @@ Controller::Controller(std::filesystem::path mod_dir, bool publish)
             log::warn("[rattle] shared block unavailable; ReShade shake disabled");
         }
     }
+    {
+        std::lock_guard lock(mutex_);
+        apply_cabin_locked();
+    }
+    // Only the real mod and the probe publish; the unit-test tools must not
+    // patch their own imports.
+    if (publish) worker_ = std::thread([this] { worker(); });
 }
 
 Controller::~Controller() {
+    stop_worker_ = true;
+    if (worker_.joinable()) worker_.join();
+    haptics::Hook::instance().restore();
     if (shared_) ::UnmapViewOfFile(shared_);
     if (mapping_) ::CloseHandle(mapping_);
 }
@@ -174,14 +235,53 @@ void Controller::process(float* buffer, size_t frames, int channels) {
         idle();
         return;
     }
+    // The music as the radio plays it: this is what the controller should feel.
+    haptics::Features features = analyzer_.analyse(buffer, frames, channels);
+    // Car acoustics first, then the rattles on top, then one ceiling for both.
+    cabin_.settings().exterior = engine_.exterior();
+    cabin_.process(buffer, frames, channels);
     engine_.process(buffer, frames, channels);
+    cabin_.finish(buffer, frames, channels);
+    float buzz = 0;
+    for (int i = 0; i < kEmitterCount; ++i) buzz = std::max(buzz, engine_.activity(i));
+    features.buzz = buzz;
+    haptics::Hook::instance().push(features, 0);
     last_audio_ms_.store(::GetTickCount64(), std::memory_order_relaxed);
     publish();
+}
+
+// Off the audio thread: finds the game's XInput imports, which may load late, and
+// keeps the Feel test going when the game is not calling XInputSetState itself.
+void Controller::worker() {
+    auto& hook = haptics::Hook::instance();
+    uint64_t scans = 0;
+    while (!stop_worker_.load(std::memory_order_relaxed)) {
+        if (scans++ % 200 == 0 && !suppressed_) hook.scan();   // every 2 s
+        hook.tick_feel_test_fallback();
+        ::Sleep(10);
+    }
 }
 
 void Controller::idle() {
     engine_.idle();
     publish();
+}
+
+cabin::Profile Controller::cabin_profile_locked(bool* automatic) const {
+    const auto saved = cabin_profiles_.find(car_ordinal_);
+    if (car_ordinal_ > 0 && saved != cabin_profiles_.end() && saved->second >= 0 && saved->second <= 6) {
+        if (automatic) *automatic = false;
+        return static_cast<cabin::Profile>(saved->second);
+    }
+    if (automatic) *automatic = true;
+    if (const CarInfo* car = cars_.find(car_ordinal_)) {
+        return cabin::choose_profile(car->type, car->model, car->year);
+    }
+    return cabin::Profile::Coupe;
+}
+
+void Controller::apply_cabin_locked() {
+    cabin_.settings().profile = static_cast<int>(cabin_profile_locked());
 }
 
 void Controller::publish() {
@@ -251,8 +351,27 @@ void Controller::telemetry(const DataOutPacket& packet) {
             apply_camera_locked();
         }
         telemetry_.on_packet(::GetTickCount64(), packet);
+        // Rough road: suspension moving fast and rumble under the wheels. It
+        // rises quickly and falls over about half a second.
+        float moved = 0, surface = 0;
+        for (int i = 0; i < 4; ++i) {
+            moved += std::fabs(packet.suspension[i] - last_susp_[i]);
+            surface += packet.surface[i];
+            last_susp_[i] = packet.suspension[i];
+        }
+        const float raw = std::clamp(moved * 3.0f + surface * 0.5f, 0.0f, 1.0f);
+        road_ = raw > road_ ? raw : road_ + (raw - road_) * 0.06f;
+        const float t = std::clamp((packet.speed - 25.0f) / 40.0f, 0.0f, 1.0f);  // 90 to 235 km/h
+        engine_.set_road(packet.race_on ? road_ : 0.0f);
+        engine_.set_masking(t * t * (3.0f - 2.0f * t));
+        haptics::Hook::instance().set_driving(packet.race_on);
     }
     if (packet.race_on) set_car(packet.ordinal, packet.car_class, packet.cylinders);
+}
+
+void Controller::telemetry_datagram(int length, bool parsed) {
+    std::lock_guard lock(mutex_);
+    telemetry_.on_datagram(::GetTickCount64(), length, parsed);
 }
 
 void Controller::telemetry_port(uint16_t port) {
@@ -265,6 +384,7 @@ void Controller::telemetry_listening(bool listening, uint16_t port) {
     listening_ = listening;
     listen_failed_ = !listening;
     port_ = port;
+    port_owner_ = listening ? std::string() : udp_port_owner(port);
 }
 
 void Controller::load_car_table(const std::filesystem::path& path) {
@@ -275,10 +395,12 @@ void Controller::load_car_table(const std::filesystem::path& path) {
         log::warn("[rattle] cars.json missing or invalid; using class defaults");
     }
     engine_.set_looseness(looseness_locked());
+    apply_cabin_locked();
 }
 
 void Controller::push_locked() {
     engine_.set_enabled(enabled_);
+    apply_cabin_locked();
     engine_.set_deadening(deadening_ / 100.0f);
     apply_camera_locked();
     engine_.set_looseness(looseness_locked());
@@ -307,6 +429,7 @@ void Controller::set_car(int ordinal, int car_class, int cylinders) {
     car_class_ = car_class;
     cylinders_ = cylinders;
     engine_.set_looseness(looseness_locked());
+    apply_cabin_locked();
     const CarInfo* car = cars_.find(ordinal);
     log::info("[rattle] car ordinal=" + std::to_string(ordinal) + " (" +
               (car ? car->display_name() : std::string("not in table")) + ")" +
@@ -352,6 +475,17 @@ void Controller::load() {
         camera_mode_ = camera->text == "interior"   ? CameraMode::Interior
                        : camera->text == "exterior" ? CameraMode::Exterior
                                                     : CameraMode::Auto;
+    }
+    read_audio_settings(root, haptics::Hook::instance().settings(), cabin_.settings(), engine_,
+                        &cabin_profiles_, nullptr);
+    if (const Json* map = root.get("cabin")) {
+        if (const Json* cars = map->get("cars")) {
+            for (const auto& [key, entry] : cars->fields) {
+                const int ordinal = std::atoi(key.c_str());
+                const int profile = profile_from_id(entry.text);
+                if (ordinal > 0 && profile >= 0) cabin_profiles_[ordinal] = profile;
+            }
+        }
     }
     if (const Json* list = root.get("emitters")) {
         for (const Json& item : list->items) {
@@ -400,7 +534,32 @@ bool Controller::save_locked() const {
             << ", \"level\": " << std::lround(e.level * 100)
             << ", \"muted\": " << (e.muted ? "true" : "false") << "}";
     }
-    out << "\n  ],\n  \"cars\": {";
+    {
+        auto& h = haptics::Hook::instance().settings();
+        const auto& c = const_cast<cabin::Processor&>(cabin_).settings();
+        out << "\n  ],\n  \"rattleLevelDb\": " << engine_.level_db()
+            << ",\n  \"haptics\": {\"enabled\": " << (h.enabled ? "true" : "false")
+            << ", \"intensity\": " << std::lround(h.intensity * 100)
+            << ", \"balance\": " << std::lround(h.sub_vs_rattle * 100)
+            << ", \"mode\": \"" << (h.mode.load() == static_cast<int>(haptics::Mode::KicksOnly) ? "kicks" : "all")
+            << "\", \"gamePriority\": " << std::lround(h.game_priority * 100)
+            << ", \"latencyMs\": " << std::lround(h.latency_ms.load())
+            << ", \"leadMs\": " << std::lround(h.lead_ms.load())
+            << ", \"offInMenus\": " << (h.off_in_menus ? "true" : "false")
+            << ", \"kickOnTriggers\": " << (h.kick_on_triggers ? "true" : "false")
+            << "},\n  \"cabin\": {\"enabled\": " << (c.enabled ? "true" : "false")
+            << ", \"output\": \"" << output_id(c.output.load())
+            << "\", \"aftermarket\": " << (c.aftermarket ? "true" : "false")
+            << ", \"amount\": " << std::lround(c.amount * 100) << ", \"cars\": {";
+        bool first_car = true;
+        for (const auto& [ordinal, profile] : cabin_profiles_) {
+            out << (first_car ? "" : ", ") << "\"" << ordinal << "\": \""
+                << cabin::spec(static_cast<cabin::Profile>(profile)).id << "\"";
+            first_car = false;
+        }
+        out << "}}";
+    }
+    out << ",\n  \"cars\": {";
     bool first = true;
     for (const auto& [ordinal, percent] : car_profiles_) {
         out << (first ? "" : ",") << "\n    \"" << ordinal << "\": " << percent;
@@ -469,6 +628,27 @@ bool Controller::apply_json(const std::string& body, std::string& error) {
             car_profiles_.erase(car_ordinal_);
         }
     }
+    std::string audio_error;
+    read_audio_settings(root, haptics::Hook::instance().settings(), cabin_.settings(), engine_,
+                        &cabin_profiles_, &audio_error);
+    if (!audio_error.empty()) {
+        error = audio_error;
+        return false;
+    }
+    if (const Json* map = root.get("cabin")) {
+        if (const Json* profile = map->get("carProfile")) {
+            if (car_ordinal_ <= 0) {
+                error = "no car detected yet";
+                return false;
+            }
+            const int id = profile_from_id(profile->text);
+            if (id >= 0) {
+                cabin_profiles_[car_ordinal_] = id;
+            } else {
+                cabin_profiles_.erase(car_ordinal_);   // "auto" or anything else
+            }
+        }
+    }
     push_locked();
     if (!save_locked()) {
         error = "could not save rattle.json";
@@ -531,14 +711,43 @@ std::string Controller::status_json() const {
         << ",\"stale\":" << (telemetry_.stale(now) ? "true" : "false")
         << ",\"total\":" << telemetry_.total()
         << ",\"lastCarId\":" << telemetry_.last_ordinal()
+        << ",\"datagrams\":" << telemetry_.datagrams()
+        << ",\"lastLength\":" << telemetry_.last_length()
+        << ",\"unparsed\":" << telemetry_.unparsed()
+        << ",\"unparsedLength\":" << telemetry_.unparsed_length()
+        << ",\"datagramAgeMs\":"
+        << (telemetry_.datagrams() ? static_cast<long long>(telemetry_.datagram_age_ms(now)) : -1LL)
+        << ",\"portOwner\":\"" << escape(port_owner_) << "\""
         << "},\"car\":{\"ordinal\":" << car_ordinal_
         << ",\"class\":" << car_class_
         << ",\"name\":\"" << (car ? escape(car->display_name()) : std::string())
-        << "\",\"type\":\"" << (car ? escape(car->type) : std::string())
+        << "\",\"year\":" << (car ? car->year : 0)
+        << ",\"type\":\"" << (car ? escape(car->type) : std::string())
         << "\",\"looseness\":" << std::lround(looseness_locked() * 100)
         << ",\"custom\":" << (custom ? "true" : "false")
         << ",\"basis\":\"" << (custom ? "saved" : car ? "table" : "fallback")
-        << "\"},\"emitters\":[";
+        << "\"},\"cabin\":{\"profile\":\""
+        << cabin::spec(cabin_profile_locked()).id << "\",\"profileName\":\""
+        << cabin::spec(cabin_profile_locked()).name << "\",\"auto\":"
+        << (cabin_profiles_.count(car_ordinal_) ? "false" : "true")
+        << ",\"enabled\":" << (cabin_.settings().enabled ? "true" : "false")
+        << ",\"output\":\"" << output_id(cabin_.settings().output.load())
+        << "\",\"aftermarket\":" << (cabin_.settings().aftermarket ? "true" : "false")
+        << ",\"amount\":" << std::lround(cabin_.settings().amount * 100)
+        << "},\"haptics\":" << haptics::Hook::instance().status_json()
+        << ",\"hapticsSettings\":{\"enabled\":"
+        << (haptics::Hook::instance().settings().enabled ? "true" : "false")
+        << ",\"intensity\":" << std::lround(haptics::Hook::instance().settings().intensity * 100)
+        << ",\"balance\":" << std::lround(haptics::Hook::instance().settings().sub_vs_rattle * 100)
+        << ",\"mode\":\"" << (haptics::Hook::instance().settings().mode.load() ==
+                                static_cast<int>(haptics::Mode::KicksOnly) ? "kicks" : "all")
+        << "\",\"gamePriority\":" << std::lround(haptics::Hook::instance().settings().game_priority * 100)
+        << ",\"offInMenus\":" << (haptics::Hook::instance().settings().off_in_menus ? "true" : "false")
+        << ",\"latencyMs\":" << std::lround(haptics::Hook::instance().settings().latency_ms.load())
+        << "},\"rattleDb\":" << (audio ? engine_.rattle_db() : -120.0f)
+        << ",\"rattleLevelDb\":" << engine_.level_db()
+        << ",\"road\":" << road_
+        << ",\"emitters\":[";
     for (int i = 0; i < kEmitterCount; ++i) {
         const EmitterSetting& e = emitters_[i];
         out << (i ? "," : "") << "{\"id\":\"" << kEmitters[i].id
