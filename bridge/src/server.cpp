@@ -8,6 +8,7 @@
 #include "transport.h"
 #include "bridge_state.h"
 #include "local_file_source.h"
+#include "json_lite.h"
 #include "log_file.h"
 #include "options.h"
 #include "radio_source.h"
@@ -23,6 +24,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
+#include <mutex>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -696,6 +699,27 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
                 res.set_content(rattle->status_json(), "application/json");
             }
         });
+        svr.Post("/api/haptics/test/stop", [rattle, is_json](
+                     const httplib::Request& req, httplib::Response& res) {
+            if (!is_json(req)) {
+                res.status = 415;
+                res.set_content("{\"error\":\"application/json required\"}",
+                                "application/json");
+                return;
+            }
+            rattle->stop_feel_test();
+            res.set_content("{\"ok\":true}", "application/json");
+        });
+        svr.Post("/api/haptics/tap", [rattle, is_json](
+                     const httplib::Request& req, httplib::Response& res) {
+            if (!is_json(req)) {
+                res.status = 415;
+                res.set_content("{\"error\":\"application/json required\"}",
+                                "application/json");
+                return;
+            }
+            res.set_content(rattle->tap_along(), "application/json");
+        });
         svr.Post("/api/haptics/test", [rattle, is_json](
                      const httplib::Request& req, httplib::Response& res) {
             if (!is_json(req)) {
@@ -719,6 +743,64 @@ void register_routes(httplib::Server& svr, const ServerConfig& cfg,
             res.set_content("{\"ok\":true}", "application/json");
         });
     }
+
+    // Errors the dashboard caught in the browser, for the log and the debug bundle.
+    // Rate limited (10 per minute), text trimmed and stripped of paths and URLs.
+    svr.Post("/api/dashboard/error", [](const httplib::Request& req, httplib::Response& res) {
+        static std::mutex mutex;
+        static std::deque<std::chrono::steady_clock::time_point> recent;
+        {
+            std::lock_guard lock(mutex);
+            const auto now = std::chrono::steady_clock::now();
+            while (!recent.empty() && now - recent.front() > std::chrono::minutes(1)) recent.pop_front();
+            if (recent.size() >= 10) {
+                res.status = 429;
+                res.set_content("{\"error\":\"too many reports\"}", "application/json");
+                return;
+            }
+            recent.push_back(now);
+        }
+        if (req.body.size() > 2048) {
+            res.status = 413;
+            res.set_content("{\"error\":\"too large\"}", "application/json");
+            return;
+        }
+        jsonlite::Json root;
+        const bool parsed = jsonlite::JsonReader(req.body).read_document(root) &&
+                            root.type == jsonlite::Json::Type::Object;
+        auto field = [&](const char* key) {
+            std::string text;
+            if (parsed) if (const jsonlite::Json* v = root.get(key)) text = v->text;
+            // No personal data: drop URLs (query strings, hosts) and Windows paths.
+            std::string clean;
+            for (size_t i = 0; i < text.size() && clean.size() < 240; ++i) {
+                const unsigned char c = static_cast<unsigned char>(text[i]);
+                if (c < 0x20 || c == 0x7f) { clean += ' '; continue; }
+                clean += static_cast<char>(c);
+            }
+            for (const char* marker : {"http://", "https://", "file://"}) {
+                size_t at;
+                while ((at = clean.find(marker)) != std::string::npos) {
+                    size_t end = clean.find_first_of(" )\"'", at);
+                    clean.replace(at, end == std::string::npos ? std::string::npos : end - at, "<url>");
+                }
+            }
+            for (size_t at; (at = clean.find(":\\")) != std::string::npos && at > 0;) {
+                size_t end = clean.find_first_of(" )\"'", at);
+                clean.replace(at - 1, end == std::string::npos ? std::string::npos : end - at + 1, "<path>");
+            }
+            return clean;
+        };
+        const std::string message = field("message");
+        if (message.empty()) {
+            res.status = 400;
+            res.set_content("{\"error\":\"message required\"}", "application/json");
+            return;
+        }
+        log::warn("dashboard: " + field("kind") + ": " + message + " [control: " + field("control") +
+                  "] [at: " + field("where") + "]");
+        res.set_content("{\"ok\":true}", "application/json");
+    });
 
     svr.Get("/api/state", [&](const httplib::Request&, httplib::Response& res) {
         res.set_content(store.snapshot_json(), "application/json");

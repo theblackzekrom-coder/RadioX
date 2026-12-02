@@ -1,77 +1,101 @@
 # Controller haptics: design notes
 
+## What FH5 uses (found by reading the exe on disk)
+
+`ForzaHorizon5.exe` (Steam, 176,231,056 bytes), read with `dumpbin /imports` and a
+string search, never launched:
+
+- Imports `XINPUT1_3.dll` **by ordinal 2 (`XInputGetState`) and ordinal 4
+  (`XInputGetCapabilities`) only**. No `XInputSetState`, no `XInputSetStateEx`; no
+  such string anywhere in the file. So XInput is used to read the pad, not to rumble.
+- Imports `RoGetActivationFactory` (api-ms-win-core-winrt) and the WinRT string
+  functions, and contains the class names `Windows.Gaming.Input.Gamepad`,
+  `Windows.Gaming.Input.RawGameController`, `Windows.Gaming.Input.RacingWheel` and
+  `Windows.Gaming.Input.ForceFeedback.*`. Rumble goes through
+  `IGamepad::put_Vibration`.
+- No `gameinput.dll`, no `GameInputCreate` (the "GameInput..." strings are the game's
+  own internal types). No Steam Input API import (`ISteamInput` absent), so Steam
+  Input reaches the game as a normal gamepad.
+- The exe is not packed (imports read normally). The runtime detection (the
+  diagnostic's "game rumble API" and a log line when each API is first called) stays
+  as a check.
+
 ## What runs where
 
 | Piece | Thread | File |
 | --- | --- | --- |
 | Band analysis (20-80 Hz envelope, kick detector) | the game's audio thread, no allocation | `bridge/src/haptics.h` |
-| Rattle buzz | same thread, from the rattle engine | `rattle_engine.cpp` |
-| Alignment queue (latency minus motor lead) | audio thread writes, the game's rumble call reads | `haptics.h` |
-| XInput hook and merge | whichever thread the game calls `XInputSetState` from | `bridge/src/haptics_hook.cpp` |
-| Finding the game's imports again (late-loaded modules), Feel test fallback | a small worker thread, never the audio thread | `rattle_controller.cpp` |
+| DualSense signal (harmonic mapping, kick burst, texture, hard limiter, timing delay) | audio thread | `bridge/src/haptic_signal.h` |
+| Alignment queue (rumble path) | audio thread writes, the game's rumble call reads | `haptics.h` |
+| `put_Vibration` hook | whichever thread the game calls from | `bridge/src/haptics_wgi.cpp` |
+| `XInputSetState` hook and the merge | same | `bridge/src/haptics_hook.cpp` |
+| DualSense USB audio endpoint (WASAPI, shared mode) | its own render thread | `bridge/src/dualsense_audio.cpp` |
+| Controller detection, path choice, finding gamepads that appear late | a worker thread, every 2 s | `controller_detect.cpp`, `rattle_controller.cpp` |
 
-## The hook and the merge
+## The hooks and the merge
 
-RadioX patches the import-table slots that point at `XInputSetState` (any of
-`xinput1_4`, `1_3`, `1_2`, `1_1` or `9_1_0`) in every loaded module except its own
-and calls the original with merged values:
+`IGamepad::put_Vibration` is slot 7 of the Gamepad's interface vtable (six
+`IInspectable` methods, `get_Vibration`, `put_Vibration`). Every Gamepad object shares
+that vtable, which lives in `Windows.Gaming.Input.dll`; RadioX finds it by asking for
+the Gamepad statics once the game has loaded that DLL and a controller exists, checks
+that the method really lies in `Windows.Gaming.Input.dll` (otherwise it refuses and
+says nothing is hooked), and replaces the slot. The game's call is passed on with the
+merged values; the `GamepadVibration` struct (four doubles: left, right, left trigger,
+right trigger) is passed by value exactly like the real method. `XInputSetState` is
+hooked through the import tables of every module that imports it.
 
-`out = max(game, music * (1 - game * duck))` per motor, `duck` being the "game
-rumble priority" setting (default 0.8).
+`out = max(game, music * (1 - game * duck))` per motor, `duck` being the "game rumble
+priority" (default 0.8). The music's trigger values are zero unless "kick on triggers"
+is on, so the game's trigger rumble passes through. Only the first XInput controller
+is touched.
 
-- Only controller 0 is touched; other slots pass through.
-- Nothing writes to the controller outside this path, with one exception: the
-  Feel test writes the pad itself if the game has not called `XInputSetState` for
-  250 ms (for example in a menu), and only while a test the user started is
-  running.
-- Any exception in the merge, safe mode and unloading restore the original
-  import slots (`Hook::restore`). A fault latches until the game restarts.
-- Not covered: games that resolve `XInputSetState` with `GetProcAddress` and call
-  it through a copied pointer, `Windows.Gaming.Input` and GameInput. If the game
-  does not call the patched function the status says "not hooked" and haptics stay
-  off rather than guessing.
+Fail closed: any exception in the merge, safe mode and unloading restore every
+patched slot. A fault latches until the game restarts. If neither hook finds anything
+the status says "not hooked" and nothing is changed.
 
-**Which API FH5 uses was not verified.** The game was running (the owner was
-playing) while this was built, so its import table was not inspected. The first
-in-game check is the "Hooked into the game's rumble" status in Car Audio. If it
-says "does not use XInput rumble here", the next step is to look at the game's
-imports (`dumpbin /imports ForzaHorizon5.exe`) for `XInput*`, `Windows.Gaming.Input`
-or `GameInput`.
+## Paths
 
-## Motor mapping
+- **Rumble merge**: the hooks above, for every controller that is not a wired
+  DualSense with a usable audio endpoint.
+- **DualSense audio haptics**: only when the worker finds a DualSense or Edge (VID
+  054C, PID 0CE6 / 0DF2) wired by USB on the HID bus, a "Wireless Controller" render
+  endpoint with at least 4 channels, 48 kHz 32-bit float, and Windows lets WASAPI
+  shared mode open it. Channels 1-2 are written as silence; 3-4 carry the haptic
+  signal. In this path the music is **not** added to the rumble motors (they would
+  double up); the hook only measures the game's rumble so the haptic signal steps
+  back (`game_duck`). The game's own rumble still reaches the controller the way it
+  always did (Steam Input or Windows translating it).
+- If the endpoint is missing or blocked, the path falls back to the rumble merge and
+  the diagnostic says why. With a DualSense visible and an XInput pad present the
+  likely cause is Steam Input; the note tells the owner to disable Steam Input for
+  FH5 (Properties > Controller) or turn off PlayStation Configuration Support.
+- On release, safe mode, fault, "off in menus" (while in a menu or paused) and
+  unload the actuator signal ramps to silence within 10 ms and the endpoint is
+  released.
 
-- Heavy (left): sub envelope, fast attack (3 ms), musical release (120 ms), or the
-  kicks only in "kicks only" mode. Weighted by the sub versus rattle balance.
-- Light (right): rattle buzz plus 35% of each kick.
-- Pre-emphasis: 60% of any rise is added on top, because an ERM motor spins up
-  slowly. The release of the lead is by the motor itself.
-- Latency: the analysed block is released `latency - lead` after it is analysed
-  (defaults 70 ms and 35 ms). If it feels early or late change `latencyMs`.
-- Impulse triggers ("kick on triggers"): the public XInput API cannot drive them,
-  so the setting is stored but has no effect in this build.
+## Signal for the actuators
 
-## DualSense
+Sub band (20-80 Hz) -> a tanh shaper adds the 3rd and 5th harmonics so a 40 Hz note
+has energy at 120 and 200 Hz -> band-pass to the actuator range (default 50-300 Hz)
+-> mixed with a short kick burst (a sine inside the range, 75 ms decay) and noise
+filtered to the upper band scaled by the rattle buzz -> intensity and game duck ->
+`0.8 * tanh(x / 0.8)` hard limit (never above 0.8 of full scale) -> the timing offset
+delay line -> ring -> render thread. A slight left/right bias is applied by camera
+(exterior: right side 85%).
 
-Status: **rumble only, through XInput or Steam Input.** Native audio haptics are
-not implemented.
+## Timing
 
-Research notes (public community documentation; not verified on hardware here):
+Starting estimates: 60 ms (rumble) and 25 ms (DualSense audio) from analysis to felt
+thump, plus a saved offset per path (-50..+250 ms). The Feel test mixes a steady 100
+BPM kick into the radio so the calibration runs through the whole real chain; "tap
+along" takes the median of eight taps against the known beat times (rejects them if
+they spread more than 120 ms).
 
-- Wired over USB the controller shows up as a 4-channel USB audio device
-  ("Wireless Controller"), 48 kHz. Channels 1-2 are the headphone or speaker
-  output; channels 3-4 are the two voice-coil haptic actuators (left, right).
-  Anything sent there is the haptic waveform, so a band-limited mix (sub, kicks,
-  rattle texture, roughly 20-300 Hz) is the right signal.
-- Over Bluetooth there is no audio device; the same data goes in a proprietary
-  output report, which would need a HID write that could conflict with the game.
-  That is the "fall back to rumble emulation" case.
-- Steam Input: with Steam's PlayStation configuration support on, the game sees a
-  virtual Xbox controller. Its rumble arrives through XInput, so the existing
-  hook applies, and the controller's audio device is never used by the game, so a
-  second writer would not collide. Without Steam Input FH5 may see the controller
-  through a different API.
+## What could not be verified here
 
-To add it later: open the controller's render endpoint by name with WASAPI
-(shared mode, 48 kHz, 4 channels), write channels 3-4 with the same analysis, and
-mix with the game's haptics only if the game uses that device itself (which FH5
-is not expected to).
+- A DualSense: none was connected to the build PC (it showed an Xbox-class pad and a
+  virtual XInput device with Steam running). The endpoint search, format checks and
+  render loop are written against the documented layout (4 channels, haptics on 3-4)
+  and exercised only through a fake 4-channel device.
+- Hooking FH5 itself (the game was not launched). The hook was proven on a stand-in
+  object with the same vtable layout.

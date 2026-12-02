@@ -282,6 +282,46 @@ Data is arriving but cannot be read: {} bytes per packet (232, 311 or 324 expect
     });
     w.set_cabin_output(text(&r["cabin"]["output"]));
     let hs = &r["hapticsSettings"];
+    let hx = &r["haptics"];
+    let ctl = &r["controller"];
+    w.set_haptics_testing(hx["feelTest"] == true);
+    w.set_haptics_offset(number(&hx["offsetMs"]));
+    w.set_ds_present(ctl["dualsense"] == true);
+    w.set_ds_allow(hs["dualsenseAudio"] == true);
+    w.set_ds_low(number(&hs["dsLowHz"]));
+    w.set_ds_high(number(&hs["dsHighHz"]));
+    let level = |v: &Value| format!("{:.2}", v.as_f64().unwrap_or(0.0));
+    w.set_haptics_diag(
+        format!(
+            "Controller: {} ({})
+Path: {}
+Game rumble API: {} at {} calls/s
+Game {}, {}  Music {}, {}  Merged {}, {}{}",
+            ctl["type"].as_str().unwrap_or("-"),
+            ctl["connection"].as_str().unwrap_or("-"),
+            if hx["path"] == "dualsense-audio" {
+                "DualSense audio haptics"
+            } else {
+                "Rumble merge"
+            },
+            hx["gameApi"].as_str().unwrap_or("none seen yet"),
+            hx["callsPerSecond"].as_i64().unwrap_or(0),
+            level(&hx["game"][0]),
+            level(&hx["game"][1]),
+            level(&hx["music"][0]),
+            level(&hx["music"][1]),
+            level(&hx["out"][0]),
+            level(&hx["out"][1]),
+            match ctl["audio"]["error"].as_str() {
+                Some(e) if !e.is_empty() => format!(
+                    "
+{e}"
+                ),
+                _ => String::new(),
+            }
+        )
+        .into(),
+    );
     w.set_haptics_on(hs["enabled"] == true);
     w.set_haptics_intensity(number(&hs["intensity"]));
     w.set_haptics_note(
@@ -673,7 +713,7 @@ fn wire(window: &MainWindow, app: &App) {
         on_haptics_set,
         app,
         |key: SharedString, value: SharedString| {
-            let typed = if key == "enabled" {
+            let typed = if key == "enabled" || key == "dualsenseAudio" {
                 json!(value == "true")
             } else {
                 value.parse::<i64>().map_or(Value::Null, Value::from)
@@ -698,6 +738,12 @@ fn wire(window: &MainWindow, app: &App) {
     );
     on!(on_feel_test, app, || {
         app.send("/api/haptics/test", json!({}), |_, _| {});
+    });
+    on!(on_feel_stop, app, || {
+        app.send("/api/haptics/test/stop", json!({}), |_, _| {});
+    });
+    on!(on_tap_along, app, || {
+        app.send("/api/haptics/tap", json!({}), |_, _| {});
     });
     on!(on_car_test, app, || {
         app.send("/api/rattle/test", json!({}), |w, _| w.set_testing(true));

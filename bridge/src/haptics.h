@@ -30,9 +30,22 @@ struct Settings {
     std::atomic<float> game_priority{0.8f};   // 0..1: how much the game ducks the music
     std::atomic<bool> off_in_menus{true};
     std::atomic<bool> kick_on_triggers{false};
-    std::atomic<float> latency_ms{70.0f};     // output buffer + device, added to the music
-    std::atomic<float> lead_ms{35.0f};        // motor spin-up, taken off again
+    std::atomic<float> kick_mix{1.0f};        // 0..2 weight of kicks
+    // Calibration: shifts the haptics against the music, -50..+250 ms, one value
+    // per path because the two paths have different delays.
+    std::atomic<float> offset_rumble_ms{0.0f};
+    std::atomic<float> offset_audio_ms{0.0f};
+    std::atomic<bool> dualsense_audio{true};  // allow the DualSense audio path
+    std::atomic<float> ds_low_hz{50.0f};      // actuator range
+    std::atomic<float> ds_high_hz{300.0f};
 };
+
+// Starting estimates of how long after analysis a thump is felt on each path. The
+// calibration offset is added to these.
+constexpr float kRumbleBaseMs = 60.0f;
+constexpr float kAudioBaseMs = 25.0f;
+constexpr float kOffsetMinMs = -50.0f;
+constexpr float kOffsetMaxMs = 250.0f;
 
 // ---- analysis ----------------------------------------------------------------------
 
@@ -129,8 +142,8 @@ class AlignedQueue {
 public:
     struct Entry { uint64_t due_us; Features f; };
 
-    void push(uint64_t now_us, const Features& f, float latency_ms, float lead_ms) {
-        const float delay = std::max(0.0f, latency_ms - lead_ms);
+    void push(uint64_t now_us, const Features& f, float delay_ms) {
+        const float delay = std::max(0.0f, delay_ms);
         const size_t h = head_.load(std::memory_order_relaxed);
         ring_[h % kSize] = {now_us + static_cast<uint64_t>(delay * 1000.0f), f};
         head_.store(h + 1, std::memory_order_release);
@@ -179,7 +192,8 @@ struct Shaper {
         const bool kicks_only = s.mode.load(std::memory_order_relaxed) ==
                                 static_cast<int>(Mode::KicksOnly);
         // Heavy motor: the sub band, or only the kicks in "kicks only".
-        float heavy = kicks_only ? f.kick : std::max(f.sub, f.kick * 0.9f);
+        const float kick_mix = s.kick_mix.load(std::memory_order_relaxed);
+        float heavy = kicks_only ? f.kick * kick_mix : std::max(f.sub, f.kick * 0.9f * kick_mix);
         // Light motor: rattle buzz plus a share of the kicks.
         float light = f.buzz + 0.35f * f.kick;
         heavy *= 2.0f * balance;
@@ -216,23 +230,45 @@ inline uint16_t to_word(float v) {
 inline float from_word(uint16_t w) { return static_cast<float>(w) / 65535.0f; }
 inline float from_byte(uint8_t b) { return static_cast<float>(b) / 255.0f; }
 
-// A 10 s test: an 8 s sweep (20 -> 80 Hz as slow pulses) then kicks.
-// Returns the Features to feed the shaper at a time since the start.
-inline Features feel_test(float seconds) {
-    Features f;
-    if (seconds < 0 || seconds >= 10.0f) return f;
-    if (seconds < 7.0f) {
-        const float hz = 2.0f + 6.0f * (seconds / 7.0f);  // pulse rate rising
-        const float phase = std::fmod(seconds * hz, 1.0f);
-        f.sub = 0.25f + 0.65f * (seconds / 7.0f) * (phase < 0.5f ? 1.0f : 0.35f);
-        f.buzz = seconds > 4.5f ? 0.5f * ((seconds - 4.5f) / 2.5f) : 0.0f;
-    } else {
-        const float t = seconds - 7.0f;           // 3 s of kicks at 2 per second
-        const float since = std::fmod(t, 0.5f);
-        f.kick = since < 0.09f ? 1.0f : std::exp(-(since - 0.09f) / 0.09f);
-        f.sub = f.kick * 0.8f;
-    }
-    return f;
+// ---- calibration --------------------------------------------------------------------
+//
+// The Feel test plays a steady kick at 100 BPM through the radio. Beat k happens
+// at beat0 + k * period. "Tap along": the player taps with the kick they feel; the
+// median of where the taps fall inside a beat is how long after the audio beat the
+// thump should land.
+
+constexpr double kTestBpm = 100.0;
+constexpr double kBeatPeriodMs = 60000.0 / kTestBpm;
+
+// Where `t` falls inside a beat, in (-period/2, period/2].
+inline double beat_phase_ms(double t_ms, double beat0_ms, double period_ms = kBeatPeriodMs) {
+    double d = std::fmod(t_ms - beat0_ms, period_ms);
+    if (d <= -period_ms / 2) d += period_ms;
+    if (d > period_ms / 2) d -= period_ms;
+    return d;
+}
+
+// Returns false (leaving `delay_ms`) if fewer than 6 taps, or the taps are all over
+// the place (spread above 120 ms).
+inline bool tap_delay_ms(const double* taps_ms, int count, double beat0_ms, double& delay_ms,
+                         double period_ms = kBeatPeriodMs) {
+    if (count < 6 || count > 64) return false;
+    std::array<double, 64> d{};
+    for (int i = 0; i < count; ++i) d[i] = beat_phase_ms(taps_ms[i], beat0_ms, period_ms);
+    std::sort(d.begin(), d.begin() + count);
+    const double median = count % 2 ? d[count / 2] : 0.5 * (d[count / 2 - 1] + d[count / 2]);
+    std::array<double, 64> dev{};
+    for (int i = 0; i < count; ++i) dev[i] = std::fabs(d[i] - median);
+    std::sort(dev.begin(), dev.begin() + count);
+    const double mad = dev[count / 2];
+    if (mad > 120.0) return false;
+    delay_ms = median;
+    return true;
+}
+
+// The offset setting that makes the total delay equal `delay_ms` on a path.
+inline float offset_for_delay(double delay_ms, float base_ms) {
+    return std::clamp(static_cast<float>(delay_ms) - base_ms, kOffsetMinMs, kOffsetMaxMs);
 }
 
 }  // namespace bridge::haptics

@@ -77,7 +77,31 @@
     'haptics.state.safe': "Off in safe mode.",
     'haptics.state.fault': "Disabled after a fault, the game's own rumble is untouched: {fault}",
     'haptics.state.notHooked': "The game does not use XInput rumble here, so haptics are off and nothing was changed.",
-    'haptics.dualsense': "DualSense: Steam Input or XInput mode works as rumble. Native audio haptics are not built yet.",
+    'haptics.diag': "Haptics diagnostic",
+    'haptics.controller': "Controller",
+    'haptics.path': "Active path",
+    'haptics.pathAudio': "DualSense audio haptics",
+    'haptics.pathRumble': "Rumble merge",
+    'haptics.api': "Game rumble API",
+    'haptics.calls': "Game rumble calls per second",
+    'haptics.levels': "Levels (left, right)",
+    'haptics.game': "Game",
+    'haptics.music': "Music",
+    'haptics.merged': "Merged output",
+    'haptics.noApi': "none seen yet: drive, or press something that rumbles",
+    'haptics.dsOnly': "DualSense actuators",
+    'haptics.dsAllow': "Use the DualSense's audio haptics when wired by USB",
+    'haptics.dsLow': "Actuator range, low",
+    'haptics.dsHigh': "Actuator range, high",
+    'haptics.kickMix': "Kick strength",
+    'haptics.dsNote': "Wired DualSense: the music's bass drives the two actuators through the controller's audio output; the speaker is never used. Expect a little extra battery use and warmth.",
+    'haptics.calibrate': "Timing",
+    'haptics.calHelp': "The Feel test plays a steady kick at 100 BPM through the radio and the controller (the radio must be playing). Move the slider until the thump lands with the kick, or tap along with 8 kicks.",
+    'haptics.offset': "Shift haptics",
+    'haptics.tap': "Tap along",
+    'haptics.stopTest': "Stop test",
+    'haptics.taps': "Taps {n} of 8",
+    'haptics.calSaved': "Saved: {result}",
     'cabin.title': "Car stereo",
     'cabin.enable': "Cabin acoustics",
     'cabin.output': "Playing through",
@@ -160,8 +184,37 @@
   let feelTesting = $derived(state?.haptics?.feelTest === true);
   let hapticsState = $derived(state?.haptics?.state ?? 'off');
 
+  let tapMessage = $state('');
+  let offsetSent = 0;
+
+  // The timing slider moves the haptics live, a few updates a second.
+  function liveOffset(value) {
+    dragging.offset = value;
+    const now = Date.now();
+    if (now - offsetSent > 120) {
+      offsetSent = now;
+      send({ haptics: { offsetMs: value } });
+    }
+  }
+
   async function feelTest() {
+    tapMessage = '';
     await send({}, '/api/haptics/test');
+  }
+
+  async function stopTest() {
+    await send({}, '/api/haptics/test/stop');
+  }
+
+  async function tap() {
+    try {
+      const response = await fetch('/api/haptics/tap', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await response.json();
+      tapMessage = data.taps >= 8 ? data.result : text('haptics.taps', { n: data.taps });
+    } catch {
+      tapMessage = text('rattle.failed');
+    }
   }
 
   async function test() {
@@ -354,7 +407,85 @@
         : hapticsState === 'not hooked' ? text('haptics.state.notHooked')
         : text('haptics.state.off')}</small>
       <small>{text('haptics.battery')}</small>
-      <small>{text('haptics.dualsense')}</small>
+    </section>
+
+    <section class="stack haptics-diag" data-key="haptics-diag" aria-label={text('haptics.diag')}>
+      <h3>{text('haptics.diag')}</h3>
+      <span class="row"><span>{text('haptics.controller')}</span>
+        <output data-key="diag-controller">{state.controller.type} ({state.controller.connection})</output></span>
+      <span class="row"><span>{text('haptics.path')}</span>
+        <output data-key="diag-path">{state.haptics.path === 'dualsense-audio' ? text('haptics.pathAudio') : text('haptics.pathRumble')}</output></span>
+      <span class="row"><span>{text('haptics.api')}</span>
+        <output data-key="diag-api">{state.haptics.gameApi === 'none seen yet' ? text('haptics.noApi') : state.haptics.gameApi}</output></span>
+      <span class="row"><span>{text('haptics.calls')}</span>
+        <output data-key="diag-calls">{state.haptics.callsPerSecond}</output></span>
+      <span class="row"><span>{text('haptics.game')} {text('haptics.levels')}</span>
+        <output data-key="diag-game">{Number(state.haptics.game[0]).toFixed(2)}, {Number(state.haptics.game[1]).toFixed(2)}</output></span>
+      <span class="row"><span>{text('haptics.music')} {text('haptics.levels')}</span>
+        <output data-key="diag-music">{Number(state.haptics.music[0]).toFixed(2)}, {Number(state.haptics.music[1]).toFixed(2)}</output></span>
+      <span class="row"><span>{text('haptics.merged')}</span>
+        <output data-key="diag-out">{Number(state.haptics.out[0]).toFixed(2)}, {Number(state.haptics.out[1]).toFixed(2)}</output></span>
+      <div class="meter" aria-hidden="true"><span style={`width: ${Math.round(Math.max(state.haptics.out[0], state.haptics.out[1]) * 100)}%`}></span></div>
+      {#if state.controller.note}<small data-key="diag-note">{state.controller.note}</small>{/if}
+      {#if state.controller.audio.error}<small class="message warning" data-key="diag-audio-error">{state.controller.audio.error}</small>{/if}
+      {#if state.controller.audio.active}
+        <small data-key="diag-audio">{state.controller.audio.endpoint}</small>
+      {/if}
+
+      {#if state.controller.dualsense}
+        <h3>{text('haptics.dsOnly')}</h3>
+        <label class="row switch">
+          <span>{text('haptics.dsAllow')}</span>
+          <input type="checkbox" data-key="haptics-ds-allow" checked={state.hapticsSettings.dualsenseAudio}
+                 onchange={(e) => send({ haptics: { dualsenseAudio: e.currentTarget.checked } })} />
+        </label>
+        <label class="stack">
+          <span class="row"><span>{text('haptics.dsLow')}</span>
+            <output>{dragging.dsLow ?? state.hapticsSettings.dsLowHz} Hz</output></span>
+          <input type="range" min="30" max="200" step="5" data-key="haptics-ds-low"
+                 value={dragging.dsLow ?? state.hapticsSettings.dsLowHz}
+                 oninput={(e) => dragging.dsLow = Number(e.currentTarget.value)}
+                 onchange={(e) => commit('dsLow', { haptics: { dsLowHz: Number(e.currentTarget.value) } })} />
+        </label>
+        <label class="stack">
+          <span class="row"><span>{text('haptics.dsHigh')}</span>
+            <output>{dragging.dsHigh ?? state.hapticsSettings.dsHighHz} Hz</output></span>
+          <input type="range" min="100" max="500" step="10" data-key="haptics-ds-high"
+                 value={dragging.dsHigh ?? state.hapticsSettings.dsHighHz}
+                 oninput={(e) => dragging.dsHigh = Number(e.currentTarget.value)}
+                 onchange={(e) => commit('dsHigh', { haptics: { dsHighHz: Number(e.currentTarget.value) } })} />
+        </label>
+        <small>{text('haptics.dsNote')}</small>
+      {/if}
+      <label class="stack">
+        <span class="row"><span>{text('haptics.kickMix')}</span>
+          <output>{dragging.kickMix ?? state.hapticsSettings.kickMix}%</output></span>
+        <input type="range" min="0" max="200" step="5" data-key="haptics-kickmix"
+               value={dragging.kickMix ?? state.hapticsSettings.kickMix}
+               oninput={(e) => dragging.kickMix = Number(e.currentTarget.value)}
+               onchange={(e) => commit('kickMix', { haptics: { kickMix: Number(e.currentTarget.value) } })} />
+      </label>
+
+      <h3>{text('haptics.calibrate')}</h3>
+      <small>{text('haptics.calHelp')}</small>
+      {#if feelTesting}
+        <label class="stack">
+          <span class="row"><span>{text('haptics.offset')}</span>
+            <output data-key="haptics-offset-value">{dragging.offset ?? state.haptics.offsetMs} ms</output></span>
+          <input type="range" min="-50" max="250" step="5" data-key="haptics-offset"
+                 value={dragging.offset ?? state.haptics.offsetMs}
+                 oninput={(e) => liveOffset(Number(e.currentTarget.value))}
+                 onchange={(e) => commit('offset', { haptics: { offsetMs: Number(e.currentTarget.value) } })} />
+        </label>
+        <div class="segments">
+          <button type="button" data-key="haptics-tap" onclick={tap}>{text('haptics.tap')}</button>
+          <button type="button" data-key="haptics-stop" onclick={stopTest}>{text('haptics.stopTest')}</button>
+        </div>
+        {#if tapMessage}<small data-key="haptics-tap-status">{tapMessage}</small>{/if}
+      {/if}
+      {#if state.haptics.lastCalibrationMs > -900}
+        <small data-key="haptics-calibrated">{text('haptics.calSaved', { result: Math.round(state.haptics.lastCalibrationMs) + ' ms' })}</small>
+      {/if}
     </section>
 
     <section class="stack cabin" data-key="cabin" aria-label={text('cabin.title')}>

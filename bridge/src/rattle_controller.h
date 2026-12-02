@@ -5,6 +5,9 @@
 
 #include "camera_tracker.h"
 #include "cabin.h"
+#include "controller_detect.h"
+#include "dualsense_audio.h"
+#include "haptic_signal.h"
 #include "car_table.h"
 #include "dataout_packet.h"
 #include "haptics_hook.h"
@@ -77,6 +80,9 @@ public:
     void start_test() { engine_.start_test_sweep(); }
     // Controller haptics "Feel test": 10 s of bass sweep and kicks.
     void start_feel_test() { haptics::Hook::instance().start_feel_test(); }
+    void stop_feel_test() { haptics::Hook::instance().stop_feel_test(); }
+    // "Tap along": one tap now. Returns JSON with the tap count and, after eight, the result.
+    std::string tap_along();
 
 private:
     struct EmitterSetting {
@@ -103,6 +109,12 @@ private:
     Engine engine_;
     cabin::Processor cabin_;
     haptics::Analyzer analyzer_;
+    haptics::Signal ds_signal_;
+    haptics::FloatRing ds_ring_;
+    haptics::DualSenseAudio ds_audio_;
+    haptics::ControllerInfo controller_;
+    std::string ds_error_;
+    size_t kick_pos_ = static_cast<size_t>(-1);   // the Feel test's kick being mixed in
     std::map<int, int> cabin_profiles_;   // CarOrdinal -> cabin::Profile override
     float road_ = 0;                      // smoothed road roughness 0..1
     float last_susp_[4] = {};

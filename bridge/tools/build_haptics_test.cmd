@@ -8,5 +8,5 @@ if not exist "%OUT%" mkdir "%OUT%"
 cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /W3 ^
   /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS ^
   /Fo"%OUT%\\" /Fe"%OUT%\..\haptics_test.exe" ^
-  "%BRIDGE%\tools\haptics_test.cpp" "%BRIDGE%\src\haptics_hook.cpp" ^
-  /link user32.lib xinput.lib psapi.lib
+  "%BRIDGE%\tools\haptics_test.cpp" "%BRIDGE%\src\haptics_hook.cpp" "%BRIDGE%\src\haptics_wgi.cpp" "%BRIDGE%\src\controller_detect.cpp" ^
+  /link runtimeobject.lib setupapi.lib user32.lib xinput.lib psapi.lib

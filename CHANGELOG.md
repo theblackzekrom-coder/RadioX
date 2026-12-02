@@ -6,6 +6,27 @@ Versions follow [semantic versioning](https://semver.org).
 
 ### Added
 
+- **FH5's rumble API found and hooked.** FH5 imports only `XInputGetState` and
+  `XInputGetCapabilities` from XInput 1.3 (no `XInputSetState`) and carries
+  Windows.Gaming.Input class names, so it rumbles through `IGamepad::put_Vibration`.
+  RadioX now hooks that (all four motors, including triggers) as well as
+  `XInputSetState`, with the same merge. The diagnostic shows which API the game
+  calls and how often. GameInput is not used by FH5 and is not hooked.
+- **Controller detection and DualSense audio haptics.** A DualSense or Edge wired by
+  USB is detected (hot-plug included) and its 4-channel audio output drives the two
+  actuators (channels 3-4) with the music's bass mapped up into the 50-300 Hz range,
+  kicks and rattle texture, behind a hard limiter; the speaker channels stay silent.
+  Bluetooth, Xbox and other controllers use the rumble merge. If Steam Input blocks
+  the endpoint the diagnostic says so and how to change it.
+- **Haptics diagnostic** (dashboard and app): controller, path, game rumble API and
+  calls per second, game, music and merged levels.
+- **Latency calibration**: the Feel test plays a steady 100 BPM kick through the
+  radio and the controller; a slider shifts the haptics live (-50 to +250 ms), or
+  tap along eight times. Saved per path.
+- **Dashboard error capture**: script errors and unhandled rejections are written to
+  `radiox.log` as `dashboard: ...` (rate limited, paths and URLs removed, with the
+  control last clicked), and a panel button that opens nothing says so.
+
 - **Controller haptics**: the radio's bass is felt in the controller. A sub-band
   envelope and kick detector drive the heavy motor, the rattle buzz drives the
   light motor, aligned to what you hear (output latency compensated, motor
@@ -26,15 +47,18 @@ Versions follow [semantic versioning](https://semver.org).
   (311, 324) packet lengths are read.
 - **Rattle level in dB** against the music, with a meter; rough roads (suspension
   travel and surface rumble) raise rattling and wind masks it at speed.
-- Tests: haptics (stand-in game calling `XInputSetState`), cabin filters, packet
+- Tests: haptics (stand-in games calling `XInputSetState` and a fake
+  `IGamepad`, a fake 4-channel device), cabin filters, packet
   lengths, rattle levels, menu-playback migration, and a headless test that clicks
   every top-level dashboard button.
 
 ### Changed
 
 - **Music keeps playing in menus and pause** again. "Pause in menus" is an opt-in
-  setting. Older settings files that only held "pause" as the built-in default are
-  read as "keep playing".
+  setting. **One-time migration:** an `options.json` written before this change
+  that has pause-in-menus on is switched to keep playing once on the first start,
+  and `menuPlaybackMigrated` is recorded in the file so a later choice of pausing
+  is kept.
 - **Screen shake is experimental and off by default.**
 - The test script skips the tests that use the game's port or follow its process
   while the game is running.

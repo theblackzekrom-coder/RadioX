@@ -52,7 +52,7 @@ Invoke-Test 'sources-and-hud' {
     & (Join-Path $probe 'hud_test.exe') (Join-Path $output 'hud')
 }
 # The block sees Invoke-Test's variables, so the loop uses its own name.
-foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app', 'hud_live', 'buttons') {
+foreach ($suite in 'transport', 'car_audio', 'safety', 'any_app', 'hud_live', 'buttons', 'gear') {
     Invoke-Test "dashboard-$suite" {
         & node (Join-Path $Root "tests\ui\$suite.mjs") (Join-Path $output $suite)
     }

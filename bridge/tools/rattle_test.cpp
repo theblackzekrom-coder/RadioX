@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace {
-std::atomic<bool> g_counting{false};
+thread_local bool g_counting = false;  // per thread: only the audio thread is counted
 std::atomic<int> g_allocations{0};
 }  // namespace
 
@@ -952,6 +952,27 @@ void audio_chain_checks(const std::filesystem::path& table) {
         for (size_t i = 0; i + 2048 <= work.size(); i += 2048) c.process(&work[i], 1024, 2);
         g_counting = false;
         check(g_allocations == 0, "the whole audio chain allocates nothing");
+        {   // The DualSense audio-haptics path in the same chain, and the Feel test kick.
+            auto& hook = bridge::haptics::Hook::instance();
+            hook.set_path(bridge::haptics::Path::DualSenseAudio);
+            hook.start_feel_test();
+            auto ds_work = music;
+            g_allocations = 0;
+            g_counting = true;
+            for (size_t i = 0; i + 2048 <= ds_work.size(); i += 2048) c.process(&ds_work[i], 1024, 2);
+            g_counting = false;
+            check(g_allocations == 0, "the DualSense haptics path and the Feel test kick allocate nothing either");
+            float ds_peak = 0;
+            for (float v : ds_work) ds_peak = std::max(ds_peak, std::fabs(v));
+            check(ds_peak <= 0.85f, "with the Feel test running the radio still stays under the ceiling");
+            const std::string view_before = c.status_json();
+            c.camera_press();   // a tap during the Feel test: counted as a tap, not a camera change
+            const auto view_at = [](const std::string& s) { return s.substr(s.find("\"view\":\"") + 8, 12); };
+            check(view_at(c.status_json()) == view_at(view_before),
+                  "during the Feel test the camera button is a tap and does not move the tracked camera");
+            hook.stop_feel_test();
+            hook.set_path(bridge::haptics::Path::Rumble);
+        }
         float peak = 0;
         bool finite = true;
         for (float v : work) { peak = std::max(peak, std::fabs(v)); finite = finite && std::isfinite(v); }
@@ -985,34 +1006,61 @@ void audio_chain_checks(const std::filesystem::path& table) {
     std::filesystem::remove_all(dir);
 }
 
-// Music keeps playing in menus by default; pausing is an opt-in that older
-// settings files (which only held "pause" as the built-in default) do not carry.
+// Music keeps playing in menus by default; pausing is opt-in. Files written before
+// that change (with "pause" as the built-in default) are switched once.
 void menu_playback_checks() {
     bridge::PlaybackOptions fresh;
     check(fresh.menu_playback == "play", "menu music: the default is to keep playing");
     const std::string json = bridge::options_to_json(fresh);
     check(json.find("\"menuPlayback\":\"play\"") != std::string::npos &&
-              json.find("menuPlaybackChosen") == std::string::npos,
-          "menu music: a fresh settings file says play");
-    auto with = [&](const std::string& value, bool chosen) {
+              json.find("\"menuPlaybackMigrated\":true") != std::string::npos,
+          "menu music: a fresh settings file says play and records the migration");
+    const auto dir = std::filesystem::temp_directory_path() / "rattle_test_menu";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    auto write = [&](const std::string& text) {
+        std::ofstream(dir / "options.json", std::ios::binary | std::ios::trunc) << text;
+    };
+    auto read = [&] {
+        std::ifstream f(dir / "options.json", std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    auto with_menu = [&](const std::string& value, bool marker) {
         std::string text = json;
         const auto at = text.find("\"menuPlayback\":\"play\"");
-        text.replace(at, 21, "\"menuPlayback\":\"" + value + "\"" +
-                                 (chosen ? ",\"menuPlaybackChosen\":true" : ""));
-        bridge::PlaybackOptions out;
-        return bridge::parse_options_json(text, out) ? out.menu_playback : std::string("rejected");
+        text.replace(at, 21, "\"menuPlayback\":\"" + value + "\"");
+        if (!marker) {
+            const auto m = text.find(",\"menuPlaybackMigrated\":true");
+            text.erase(m, std::string(",\"menuPlaybackMigrated\":true").size());
+        }
+        return text;
     };
-    check(with("pause", false) == "play",
-          "menu music: an old file's built-in 'pause' becomes keep playing");
-    check(with("pause", true) == "pause", "menu music: a chosen 'pause' is kept");
-    check(with("silent", false) == "silent" && with("play", false) == "play",
-          "menu music: other values pass through");
-    bridge::PlaybackOptions chosen;
+    // An old file: pause, no marker.
+    write(with_menu("pause", false));
+    bridge::PlaybackOptionsStore old_store(dir / "options.json");
+    old_store.load();
+    check(old_store.snapshot().menu_playback == "play", "menu music: an old file's built-in 'pause' becomes keep playing");
+    check(read().find("\"menuPlaybackMigrated\":true") != std::string::npos &&
+              read().find("\"menuPlayback\":\"play\"") != std::string::npos,
+          "menu music: the migration is recorded in options.json");
+    // The player turns pausing back on afterwards: it stays.
+    bridge::PlaybackOptions chosen = old_store.snapshot();
     chosen.menu_playback = "pause";
-    bridge::PlaybackOptions again;
-    check(bridge::parse_options_json(bridge::options_to_json(chosen), again) &&
-              again.menu_playback == "pause",
-          "menu music: choosing pause survives a save and load");
+    std::string error;
+    check(old_store.update(chosen, &error), "menu music: choosing pause is accepted");
+    bridge::PlaybackOptionsStore again(dir / "options.json");
+    again.load();
+    check(again.snapshot().menu_playback == "pause", "menu music: a later choice of pause survives a restart");
+    // A file with the marker and pause is left alone; other values pass through.
+    write(with_menu("pause", true));
+    bridge::PlaybackOptionsStore marked(dir / "options.json");
+    marked.load();
+    check(marked.snapshot().menu_playback == "pause", "menu music: pause with the marker is kept");
+    write(with_menu("silent", false));
+    bridge::PlaybackOptionsStore silent(dir / "options.json");
+    silent.load();
+    check(silent.snapshot().menu_playback == "silent", "menu music: other values are not touched");
+    std::filesystem::remove_all(dir);
 }
 
 int main(int argc, char** argv) {

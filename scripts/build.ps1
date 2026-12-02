@@ -44,6 +44,7 @@ if ('tools' -in $Only) {
     Invoke-VcCommand "`"$Root\bridge\tools\build_probe.cmd`""
     Invoke-VcCommand "`"$Root\bridge\tools\build_haptics_test.cmd`""
     Invoke-VcCommand "`"$Root\bridge\tools\build_cabin_test.cmd`""
+    Invoke-VcCommand "`"$Root\bridge\tools\build_controller_probe.cmd`""
 }
 if ('addon' -in $Only) {
     $env:RESHADE_SDK = Get-ReShadeSdk

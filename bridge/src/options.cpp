@@ -669,11 +669,6 @@ bool parse_options_json(std::string_view json, PlaybackOptions& out) {
     std::string menu_playback;
     if (!extract_json_string(json, "menuPlayback", menu_playback)) return false;
     if (!is_valid_menu_playback(menu_playback)) return false;
-    // Older files hold "pause" only because it used to be the built-in
-    // default. Treat it as a real choice only when the file says so.
-    if (menu_playback == "pause" && !has_json_key(json, "menuPlaybackChosen")) {
-        menu_playback = "play";
-    }
     out.menu_playback = menu_playback;
 
     std::string race_start;
@@ -1202,7 +1197,8 @@ std::string options_to_json(const PlaybackOptions& options, bool include_secrets
     append_json_string(out, locale);
     out << ",\"menuPlayback\":";
     append_json_string(out, menu);
-    if (menu == "pause") out << ",\"menuPlaybackChosen\":true";
+    // Recorded so the one-time migration (store load) never runs twice.
+    out << ",\"menuPlaybackMigrated\":true";
     out << ",\"raceStartPlayback\":";
     append_json_string(out, race);
     out << ",\"raceStartRestartThresholdSeconds\":"
@@ -1351,7 +1347,22 @@ void PlaybackOptionsStore::load() {
     {
         std::lock_guard lock(mtx_);
         if (!raw.empty() && parse_options_json(raw, parsed)) {
+            // One-time migration: files from before music kept playing in menus
+            // by default hold "pause" only because it was the built-in default.
+            // Switch it once and record that, so a later choice of "pause" stays.
+            const bool migrated = has_json_key(raw, "menuPlaybackMigrated");
+            bool switched = false;
+            if (!migrated && parsed.menu_playback == "pause") {
+                parsed.menu_playback = "play";
+                switched = true;
+            }
             options_ = parsed;
+            if (!migrated) {
+                std::string error;
+                save_locked(&error);   // writes menuPlaybackMigrated:true next to the rest
+                log::info(switched ? "[options] Menu playback migrated from pause to keep playing (one time)"
+                                   : "[options] Menu playback migration recorded");
+            }
             log::info("[options] Loaded " + options_to_json(options_));
             return;
         }

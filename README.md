@@ -250,21 +250,38 @@ the number in `radiox\dataout-port.txt` and restart the game.
 ### Controller haptics
 
 The bass of the music is felt in the controller, like a subwoofer. On by default;
-off in menus and in safe mode. The heavy (left) motor follows the 20-80 Hz band
-and kicks, the light (right) motor follows the rattle buzz and a little of each
-kick, shifted by the output latency so the thump lands on the beat.
+off in menus and in safe mode. The Car Audio panel and the app show a diagnostic:
+the controller and how it is connected, the active path, which rumble API the game
+calls and how often, and the game, music and merged levels.
 
-It never replaces the game's rumble. RadioX redirects the game's call to
-`XInputSetState` and sends the larger of the game's value and the music's, with
-the music stepping back while the game rumbles hard (crashes, off-road). If the
-hook faults, in safe mode and when the game closes, the original function is put
-back and the game's rumble is untouched. If the game does not use XInput rumble,
-haptics stay off and say so. Settings: on/off, intensity, sub versus rattle,
-all bass or kicks only, game rumble priority, off in menus, and **Feel test** (10
-s of sweep and kicks). Wireless controllers use more battery with haptics on.
+**Rumble path (any controller).** FH5 rumbles through Windows.Gaming.Input
+(`IGamepad::put_Vibration`); it does not use `XInputSetState`. RadioX hooks that
+call, and `XInputSetState` for other games, and sends the larger of the game's
+value and the music's: `max(game, music * (1 - game * duck))`, so the game keeps
+priority on crashes and off-road. The left (heavy) motor follows the 20-80 Hz band
+and kicks, the right (light) motor the rattle buzz and a little of each kick.
+Faults, safe mode and unloading put the game's original calls back untouched.
 
-DualSense: works as rumble through Steam Input or XInput mode. Native audio
-haptics over USB are researched but not built (see the progress report).
+**DualSense, wired by USB.** The controller's USB audio output ("Wireless
+Controller", 4 channels) drives the two actuators on channels 3 and 4 with a
+band-limited signal from the music: the sub bass mapped up into the actuators'
+range (50-300 Hz by default), kick transients and rattle texture, with a hard
+limiter. The speaker and headset channels are never used. The game's own rumble
+(which Steam Input or Windows translate for the controller) is left alone, and the
+haptic signal steps back while it is strong. If Steam Input holds the controller so
+the audio endpoint is unavailable, the diagnostic says so; in Steam open Forza
+Horizon 5 > Properties > Controller and choose **Disable Steam Input** (or turn off
+PlayStation Configuration Support), then restart the game. Over Bluetooth, and for
+Xbox and other pads, the rumble path is used. Wired audio haptics use a little more
+battery and warm the controller slightly.
+
+**Timing.** The **Feel test** plays a steady 100 BPM kick through the radio and the
+controller; move **Shift haptics** until the thump lands with the kick, or tap along
+eight times. Each path keeps its own offset.
+
+Settings: on/off, intensity, sub versus rattle, kick strength, all bass or kicks
+only, game rumble priority, off in menus, DualSense actuator range, Feel test. In
+the dashboard and the app. Wireless controllers use more battery with haptics on.
 
 ### Car-stereo sound
 

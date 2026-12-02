@@ -1329,7 +1329,6 @@
   function buildOptionsPayload(overrides = {}) {
     return {
       menuPlayback,
-      menuPlaybackChosen: (overrides.menuPlayback ?? menuPlayback) === 'pause',
       locale: activeLocale,
       raceStartPlayback,
       raceStartRestartThresholdSeconds: raceStartRestartThreshold,

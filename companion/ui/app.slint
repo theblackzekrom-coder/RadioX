@@ -150,6 +150,15 @@ export component MainWindow inherits Window {
     in property <string> haptics-note;
     in property <string> cabin-line;
     in property <string> cabin-output;
+    in property <string> haptics-diag;
+    in property <bool> haptics-testing;
+    in property <bool> ds-present;
+    in-out property <bool> ds-allow;
+    in-out property <float> haptics-offset;
+    in-out property <float> ds-low;
+    in-out property <float> ds-high;
+    callback feel-stop;
+    callback tap-along;
     callback haptics-set(string, string);
     callback cabin-set(string, string);
     callback feel-test;
@@ -363,8 +372,17 @@ export component MainWindow inherits Window {
             Heading { text: "Controller haptics"; }
             Setting { label: "Feel the bass in the controller"; Switch { checked <=> root.haptics-on; toggled => { root.haptics-set("enabled", self.checked ? "true" : "false"); } } }
             SliderSetting { label: "Intensity"; unit: "%"; minimum: 0; maximum: 200; value <=> root.haptics-intensity; done(v) => { root.haptics-set("intensity", "" + round(v)); } }
-            Choice { text: "Feel test (10 s)"; clicked => { root.feel-test(); } }
+            Choice { text: root.haptics-testing ? "Feel test running" : "Feel test (steady kick, 100 BPM)"; chosen: root.haptics-testing; clicked => { root.feel-test(); } }
+            if root.haptics-testing: SliderSetting { label: "Shift haptics"; unit: " ms"; minimum: -50; maximum: 250; value <=> root.haptics-offset; done(v) => { root.haptics-set("offsetMs", "" + round(v)); } }
+            if root.haptics-testing: HorizontalLayout { spacing: 6px;
+                Choice { text: "Tap along"; clicked => { root.tap-along(); } }
+                Choice { text: "Stop test"; clicked => { root.feel-stop(); } }
+            }
             Note { text: root.haptics-note; }
+            Note { text: root.haptics-diag; }
+            if root.ds-present: Setting { label: "DualSense audio haptics (USB)"; Switch { checked <=> root.ds-allow; toggled => { root.haptics-set("dualsenseAudio", self.checked ? "true" : "false"); } } }
+            if root.ds-present: SliderSetting { label: "Actuator range, low"; unit: " Hz"; minimum: 30; maximum: 200; value <=> root.ds-low; done(v) => { root.haptics-set("dsLowHz", "" + round(v)); } }
+            if root.ds-present: SliderSetting { label: "Actuator range, high"; unit: " Hz"; minimum: 100; maximum: 500; value <=> root.ds-high; done(v) => { root.haptics-set("dsHighHz", "" + round(v)); } }
             Heading { text: "Playing through"; }
             HorizontalLayout { spacing: 6px;
                 Choice { text: "TV"; chosen: root.cabin-output == "tv"; clicked => { root.cabin-set("output", "tv"); } }

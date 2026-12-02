@@ -49,7 +49,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>false</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(ProjectDir)vendor\lib;$(LibrespotcLibDir);$(AirplaycLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>winhttp.lib;crypt32.lib;bcrypt.lib;psapi.lib;ole32.lib;mfplat.lib;mfreadwrite.lib;mfuuid.lib;mmdevapi.lib;librespotc.lib;airplayc.lib;ws2_32.lib;dnsapi.lib;iphlpapi.lib;winmm.lib;runtimeobject.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>winhttp.lib;crypt32.lib;bcrypt.lib;psapi.lib;ole32.lib;mfplat.lib;mfreadwrite.lib;mfuuid.lib;mmdevapi.lib;librespotc.lib;airplayc.lib;ws2_32.lib;dnsapi.lib;iphlpapi.lib;winmm.lib;runtimeobject.lib;setupapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -83,6 +83,9 @@
     <ClCompile Include="src\input_pump.cpp" />
     <ClCompile Include="src\car_table.cpp" />
     <ClCompile Include="src\haptics_hook.cpp" />
+    <ClCompile Include="src\haptics_wgi.cpp" />
+    <ClCompile Include="src\controller_detect.cpp" />
+    <ClCompile Include="src\dualsense_audio.cpp" />
     <ClCompile Include="src\rattle_controller.cpp" />
     <ClCompile Include="src\rattle_engine.cpp" />
     <ClCompile Include="src\server.cpp" />

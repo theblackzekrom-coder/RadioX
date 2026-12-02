@@ -163,6 +163,7 @@ int main(int argc, char** argv) {
     std::filesystem::path mod_dir;
     int port = 8103;
     int dataout_port = 0;
+    int ready_after = 0;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool has_value = i + 1 < argc;
@@ -177,6 +178,7 @@ int main(int argc, char** argv) {
         else if (arg == "--mod-dir" && has_value) mod_dir = argv[++i];
         else if (arg == "--port" && has_value) port = std::atoi(argv[++i]);
         else if (arg == "--dataout" && has_value) dataout_port = std::atoi(argv[++i]);
+        else if (arg == "--game-ready-after" && has_value) ready_after = std::atoi(argv[++i]);
         else {
             std::printf("unknown argument %s\n", arg.c_str());
             return 2;
@@ -292,7 +294,14 @@ int main(int argc, char** argv) {
     std::thread server;
     if (serve) {
         // Stand in for the game so the dashboard shows its normal controls.
-        store.set_game(true, "desktop-probe", 1, true);
+        // Like the real mod: attached first, ready only once discovery is done.
+        store.set_game(true, "desktop-probe", 1, ready_after <= 0);
+        if (ready_after > 0) {
+            std::thread([&store, ready_after] {
+                std::this_thread::sleep_for(std::chrono::seconds(ready_after));
+                store.set_game(true, "desktop-probe", 1, true);
+            }).detach();
+        }
         store.set_ui_integrity(true);
         server = std::thread([&] {
             bridge::ServerConfig cfg;

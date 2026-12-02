@@ -69,8 +69,17 @@ void read_audio_settings(const Json& root, haptics::Settings& h, cabin::Settings
         if (number_in(*o, "intensity", 0, 200, value)) h.intensity = value / 100.0f;
         if (number_in(*o, "balance", 0, 100, value)) h.sub_vs_rattle = value / 100.0f;
         if (number_in(*o, "gamePriority", 0, 100, value)) h.game_priority = value / 100.0f;
-        if (number_in(*o, "latencyMs", 0, 400, value)) h.latency_ms = value;
-        if (number_in(*o, "leadMs", 0, 120, value)) h.lead_ms = value;
+        if (number_in(*o, "offsetRumbleMs", haptics::kOffsetMinMs, haptics::kOffsetMaxMs, value)) h.offset_rumble_ms = value;
+        if (number_in(*o, "offsetAudioMs", haptics::kOffsetMinMs, haptics::kOffsetMaxMs, value)) h.offset_audio_ms = value;
+        // "offsetMs" moves the path that is active (the calibration slider).
+        if (number_in(*o, "offsetMs", haptics::kOffsetMinMs, haptics::kOffsetMaxMs, value)) {
+            (haptics::Hook::instance().path() == haptics::Path::DualSenseAudio ? h.offset_audio_ms
+                                                                              : h.offset_rumble_ms) = value;
+        }
+        if (number_in(*o, "kickMix", 0, 200, value)) h.kick_mix = value / 100.0f;
+        if (number_in(*o, "dsLowHz", 30, 200, value)) h.ds_low_hz = value;
+        if (number_in(*o, "dsHighHz", 70, 500, value)) h.ds_high_hz = value;
+        if (bool_in(*o, "dualsenseAudio", flag)) h.dualsense_audio = flag;
         if (bool_in(*o, "offInMenus", flag)) h.off_in_menus = flag;
         if (bool_in(*o, "kickOnTriggers", flag)) h.kick_on_triggers = flag;
         if (const Json* mode = o->get("mode")) {
@@ -217,6 +226,7 @@ Controller::Controller(std::filesystem::path mod_dir, bool publish)
         std::lock_guard lock(mutex_);
         apply_cabin_locked();
     }
+    haptics::g_haptics_logger = [](const char* line) { log::info(line); };
     // Only the real mod and the probe publish; the unit-test tools must not
     // patch their own imports.
     if (publish) worker_ = std::thread([this] { worker(); });
@@ -225,6 +235,7 @@ Controller::Controller(std::filesystem::path mod_dir, bool publish)
 Controller::~Controller() {
     stop_worker_ = true;
     if (worker_.joinable()) worker_.join();
+    ds_audio_.stop();
     haptics::Hook::instance().restore();
     if (shared_) ::UnmapViewOfFile(shared_);
     if (mapping_) ::CloseHandle(mapping_);
@@ -235,8 +246,48 @@ void Controller::process(float* buffer, size_t frames, int channels) {
         idle();
         return;
     }
+    auto& hook = haptics::Hook::instance();
+    // Feel test: a steady kick at 100 BPM is mixed into the radio, so the thump
+    // being calibrated goes through the whole real chain.
+    const int beat = hook.beat_in_block(haptics::Hook::clock_us(), frames, kSampleRate);
+    if (beat >= 0) kick_pos_ = 0;
+    size_t first_kick_frame = beat >= 0 ? static_cast<size_t>(beat) : 0;
+    if (kick_pos_ != static_cast<size_t>(-1)) {
+        for (size_t i = first_kick_frame; i < frames; ++i) {
+            const float t = static_cast<float>(kick_pos_) / kSampleRate;
+            const float v = 0.7f * std::sin(6.2831853f * 55.0f * t) * std::exp(-t / 0.09f);
+            for (int c = 0; c < channels && c < 2; ++c) buffer[i * channels + c] += v;
+            if (++kick_pos_ > static_cast<size_t>(0.5f * kSampleRate)) { kick_pos_ = static_cast<size_t>(-1); break; }
+        }
+    }
     // The music as the radio plays it: this is what the controller should feel.
     haptics::Features features = analyzer_.analyse(buffer, frames, channels);
+    const bool ds = hook.path() == haptics::Path::DualSenseAudio;
+    float ds_out[2048];   // up to 1024 frames of stereo per slice
+    if (ds) {
+        const auto& s = hook.settings();
+        haptics::SignalParams p;
+        p.intensity = s.intensity;
+        const float balance = s.sub_vs_rattle;
+        const bool kicks_only = s.mode.load() == static_cast<int>(haptics::Mode::KicksOnly);
+        p.sub_weight = kicks_only ? 0.0f : 2.0f * balance;
+        p.kick_weight = s.kick_mix;
+        p.rattle_weight = 2.0f * (1.0f - balance);
+        p.low_hz = s.ds_low_hz;
+        p.high_hz = s.ds_high_hz;
+        p.right_scale = engine_.exterior() ? 0.85f : 1.0f;
+        p.game_duck = hook.game_duck();
+        p.active = hook.output_allowed();
+        p.delay_samples = static_cast<int>(hook.delay_ms() * 48.0f);
+        // The buzz is known only after the rattle engine has run, so use last block's.
+        float last_buzz = 0;
+        for (int i = 0; i < kEmitterCount; ++i) last_buzz = std::max(last_buzz, engine_.activity(i));
+        for (size_t at = 0; at < frames; at += 1024) {
+            const size_t n = std::min<size_t>(1024, frames - at);
+            ds_signal_.generate(buffer + at * channels, n, channels, features.kick, last_buzz, p, ds_out);
+            ds_ring_.write(ds_out, n * 2);
+        }
+    }
     // Car acoustics first, then the rattles on top, then one ceiling for both.
     cabin_.settings().exterior = engine_.exterior();
     cabin_.process(buffer, frames, channels);
@@ -245,21 +296,65 @@ void Controller::process(float* buffer, size_t frames, int channels) {
     float buzz = 0;
     for (int i = 0; i < kEmitterCount; ++i) buzz = std::max(buzz, engine_.activity(i));
     features.buzz = buzz;
-    haptics::Hook::instance().push(features, 0);
+    hook.push(features, 0);
     last_audio_ms_.store(::GetTickCount64(), std::memory_order_relaxed);
     publish();
 }
 
-// Off the audio thread: finds the game's XInput imports, which may load late, and
-// keeps the Feel test going when the game is not calling XInputSetState itself.
+// Off the audio thread: finds what the game rumbles through (its modules and
+// gamepads can appear late), watches controllers come and go, and chooses the path:
+// DualSense over USB uses its audio haptics, everything else the rumble merge.
 void Controller::worker() {
     auto& hook = haptics::Hook::instance();
-    uint64_t scans = 0;
+    uint64_t tick = 0, tries = 0;
     while (!stop_worker_.load(std::memory_order_relaxed)) {
-        if (scans++ % 200 == 0 && !suppressed_) hook.scan();   // every 2 s
-        hook.tick_feel_test_fallback();
+        if (tick++ % 200 == 0) {   // every 2 s
+            if (!suppressed_) hook.scan();
+            const haptics::ControllerInfo info = haptics::detect_controllers();
+            const auto& s = hook.settings();
+            const bool want = !suppressed_ && s.enabled && s.dualsense_audio && info.dualsense &&
+                              info.dualsense_usb && !hook.faulted();
+            std::string error;
+            if (want) {
+                if (!ds_audio_.running() && tries++ % 5 == 0) {   // retry every 10 s
+                    ds_ring_.clear();
+                    if (!ds_audio_.start(&ds_ring_, error)) {
+                        log::warn("[haptics] DualSense audio haptics unavailable: " + error);
+                    } else {
+                        log::info("[haptics] DualSense audio haptics on: " + ds_audio_.endpoint_name());
+                    }
+                }
+            } else if (ds_audio_.running()) {
+                ds_audio_.stop();   // releases the endpoint cleanly
+                log::info("[haptics] DualSense audio haptics off");
+            }
+            hook.set_path(ds_audio_.running() ? haptics::Path::DualSenseAudio : haptics::Path::Rumble);
+            std::lock_guard lock(mutex_);
+            controller_ = info;
+            if (ds_audio_.running()) ds_error_.clear();
+            else if (!error.empty()) ds_error_ = error;
+            else if (!want) {
+                ds_error_ = !info.dualsense ? "" : !info.dualsense_usb
+                    ? "The DualSense is on Bluetooth, which has no audio haptics: using rumble."
+                    : "Audio haptics are switched off.";
+            }
+            if (info.dualsense && info.xinput_slots > 0 && !ds_audio_.running() && info.dualsense_usb) {
+                ds_error_ += (ds_error_.empty() ? "" : " ") + std::string(
+                    "Steam Input may be holding the DualSense. In Steam: right-click Forza Horizon 5 > Properties > Controller > "
+                    "Disable Steam Input, or turn off PlayStation Configuration Support in Steam's controller settings.");
+            }
+        }
         ::Sleep(10);
     }
+}
+
+std::string Controller::tap_along() {
+    std::string result;
+    const double now_ms = static_cast<double>(haptics::Hook::clock_us()) / 1000.0;
+    const int taps = haptics::Hook::instance().add_tap(now_ms, result);
+    char buf[256];
+    std::snprintf(buf, sizeof(buf), "{\"taps\":%d,\"result\":\"%s\"}", taps, result.c_str());
+    return buf;
 }
 
 void Controller::idle() {
@@ -327,6 +422,12 @@ void Controller::set_camera_options(const CameraOptions& options) {
 }
 
 void Controller::camera_press() {
+    // During the Feel test the camera button (RB or the keyboard key) is the tap for
+    // "tap along"; it must not also move the tracked camera.
+    if (haptics::Hook::instance().feel_test_running()) {
+        tap_along();
+        return;
+    }
     std::lock_guard lock(mutex_);
     // The same controls navigate menus, which must not move the tracked view.
     if (telemetry_.received() && !telemetry_.driving(::GetTickCount64())) return;
@@ -543,8 +644,12 @@ bool Controller::save_locked() const {
             << ", \"balance\": " << std::lround(h.sub_vs_rattle * 100)
             << ", \"mode\": \"" << (h.mode.load() == static_cast<int>(haptics::Mode::KicksOnly) ? "kicks" : "all")
             << "\", \"gamePriority\": " << std::lround(h.game_priority * 100)
-            << ", \"latencyMs\": " << std::lround(h.latency_ms.load())
-            << ", \"leadMs\": " << std::lround(h.lead_ms.load())
+            << ", \"offsetRumbleMs\": " << std::lround(h.offset_rumble_ms.load())
+            << ", \"offsetAudioMs\": " << std::lround(h.offset_audio_ms.load())
+            << ", \"kickMix\": " << std::lround(h.kick_mix * 100)
+            << ", \"dsLowHz\": " << std::lround(h.ds_low_hz.load())
+            << ", \"dsHighHz\": " << std::lround(h.ds_high_hz.load())
+            << ", \"dualsenseAudio\": " << (h.dualsense_audio ? "true" : "false")
             << ", \"offInMenus\": " << (h.off_in_menus ? "true" : "false")
             << ", \"kickOnTriggers\": " << (h.kick_on_triggers ? "true" : "false")
             << "},\n  \"cabin\": {\"enabled\": " << (c.enabled ? "true" : "false")
@@ -743,8 +848,26 @@ std::string Controller::status_json() const {
                                 static_cast<int>(haptics::Mode::KicksOnly) ? "kicks" : "all")
         << "\",\"gamePriority\":" << std::lround(haptics::Hook::instance().settings().game_priority * 100)
         << ",\"offInMenus\":" << (haptics::Hook::instance().settings().off_in_menus ? "true" : "false")
-        << ",\"latencyMs\":" << std::lround(haptics::Hook::instance().settings().latency_ms.load())
-        << "},\"rattleDb\":" << (audio ? engine_.rattle_db() : -120.0f)
+        << ",\"kickMix\":" << std::lround(haptics::Hook::instance().settings().kick_mix * 100)
+        << ",\"offsetRumbleMs\":" << std::lround(haptics::Hook::instance().settings().offset_rumble_ms.load())
+        << ",\"offsetAudioMs\":" << std::lround(haptics::Hook::instance().settings().offset_audio_ms.load())
+        << ",\"dsLowHz\":" << std::lround(haptics::Hook::instance().settings().ds_low_hz.load())
+        << ",\"dsHighHz\":" << std::lround(haptics::Hook::instance().settings().ds_high_hz.load())
+        << ",\"dualsenseAudio\":" << (haptics::Hook::instance().settings().dualsense_audio ? "true" : "false")
+        << "},\"controller\":{\"type\":\"" << escape(controller_.type)
+        << "\",\"connection\":\"" << escape(controller_.connection)
+        << "\",\"dualsense\":" << (controller_.dualsense ? "true" : "false")
+        << ",\"usb\":" << (controller_.dualsense_usb ? "true" : "false")
+        << ",\"xinputSlots\":" << controller_.xinput_slots
+        << ",\"steam\":" << (controller_.steam_running ? "true" : "false")
+        << ",\"remapper\":" << (controller_.remapper_running ? "true" : "false")
+        << ",\"note\":\"" << escape(controller_.note)
+        << "\",\"audio\":{\"active\":" << (ds_audio_.running() ? "true" : "false")
+        << ",\"endpoint\":\"" << escape(ds_audio_.endpoint_name())
+        << "\",\"error\":\"" << escape(ds_error_)
+        << "\",\"frames\":" << ds_audio_.frames()
+        << ",\"underruns\":" << ds_audio_.underruns()
+        << "}},\"rattleDb\":" << (audio ? engine_.rattle_db() : -120.0f)
         << ",\"rattleLevelDb\":" << engine_.level_db()
         << ",\"road\":" << road_
         << ",\"emitters\":[";
