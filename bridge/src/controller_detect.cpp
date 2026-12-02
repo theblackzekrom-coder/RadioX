@@ -57,6 +57,28 @@ int xinput_connected() {
 
 }  // namespace
 
+// "vid:pid" from a HID path when the vendor is a known controller maker; else empty.
+std::string game_controller_ids(const std::wstring& raw) {
+    const std::wstring p = lower(raw);
+    static const wchar_t* const vendors[] = {L"054c", L"045e", L"0e6f", L"28de", L"057e", L"046d", L"1532",
+                                             L"0f0d", L"24c6", L"20d6", L"2dc8", L"0738", L"0079", L"044f"};
+    size_t v = p.find(L"vid_");
+    size_t shift = 4;
+    if (v == std::wstring::npos) { v = p.find(L"vid&"); shift = 8; }   // vid&0002054c
+    const size_t d = p.find(L"pid");
+    if (v == std::wstring::npos || d == std::wstring::npos || p.size() < v + shift + 4) return "";
+    const std::wstring vid = p.substr(v + shift, 4);
+    bool known = false;
+    for (const wchar_t* k : vendors) known = known || vid == k;
+    const size_t pid_at = d + 4;
+    if (!known || p.size() < pid_at + 4) return "";
+    std::string out;
+    for (wchar_t c : vid) out += static_cast<char>(c);
+    out += ':';
+    for (wchar_t c : p.substr(pid_at, 4)) out += static_cast<char>(c);
+    return out;
+}
+
 int classify_hid_path(const std::wstring& path, bool& usb) {
     const std::wstring p = lower(path);
     usb = false;
@@ -88,6 +110,8 @@ ControllerInfo detect_controllers() {
             detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
             if (!SetupDiGetDeviceInterfaceDetailW(set, &data, detail, size, nullptr, nullptr)) continue;
             bool usb = false;
+            const std::string ids = game_controller_ids(detail->DevicePath);
+            if (!ids.empty() && info.ids.find(ids) == std::string::npos) info.ids += (info.ids.empty() ? "" : ",") + ids;
             const int kind = classify_hid_path(detail->DevicePath, usb);
             if (kind && (!best || (usb && !best_usb))) {
                 best = kind;

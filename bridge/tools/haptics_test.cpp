@@ -440,6 +440,31 @@ int main() {
         check(hook.status_json().find("\"xinputSlots\":0") != std::string::npos, "status shows nothing patched");
     }
     wgi_and_audio_checks();
+    {   // The test recorder's pieces
+        check(game_controller_ids(L"hid#vid_0e6f&pid_02f1#7&x") == "0e6f:02f1", "recorder: PDP pad ids from a USB path");
+        check(game_controller_ids(L"hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&0ce6#a&b") == "054c:0ce6",
+              "recorder: Bluetooth DualSense ids");
+        check(game_controller_ids(L"hid#vid_046a&pid_0023#7&x").empty(), "recorder: a keyboard is not listed");
+        static std::vector<std::string> lines;
+        lines.clear();
+        g_haptics_logger = [](const char* l) { lines.push_back(l); };
+        auto& h = Hook::instance();
+        h.set_safe_mode(true);
+        h.set_safe_mode(false);
+        h.start_feel_test();
+        h.stop_feel_test();
+        h.fault("recorder test");
+        g_haptics_logger = nullptr;
+        auto has = [&](const char* s) {
+            for (auto& l : lines) if (l.find(s) != std::string::npos && l.rfind("testrec:", 0) == 0) return true;
+            return false;
+        };
+        check(has("safe-mode on") && has("safe-mode off"), "recorder: safe mode changes are logged");
+        check(has("feel-test start") && has("feel-test stop"), "recorder: the Feel test start and stop are logged");
+        check(has("feature-fault"), "recorder: a feature fault is logged");
+        const auto snap = h.snapshot();
+        check(std::string(snap.state) == "fault" && snap.faulted, "recorder: the snapshot shows the fault");
+    }
     std::printf("%s (%d passed, %d failed)\n", g_fail ? "FAILED" : "ALL PASSED", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

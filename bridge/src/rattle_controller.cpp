@@ -75,6 +75,13 @@ void read_audio_settings(const Json& root, haptics::Settings& h, cabin::Settings
         if (number_in(*o, "offsetMs", haptics::kOffsetMinMs, haptics::kOffsetMaxMs, value)) {
             (haptics::Hook::instance().path() == haptics::Path::DualSenseAudio ? h.offset_audio_ms
                                                                               : h.offset_rumble_ms) = value;
+            // Test recorder: the slider result (at most one line a second; the periodic line has the last value).
+            static std::atomic<uint64_t> last_log{0};
+            const uint64_t now = ::GetTickCount64();
+            if (now - last_log.load() > 1000) {
+                last_log = now;
+                log::info("testrec: event=calibration slider offsetMs=" + std::to_string(std::lround(value)));
+            }
         }
         if (number_in(*o, "kickMix", 0, 200, value)) h.kick_mix = value / 100.0f;
         if (number_in(*o, "dsLowHz", 30, 200, value)) h.ds_low_hz = value;
@@ -304,10 +311,83 @@ void Controller::process(float* buffer, size_t frames, int channels) {
 // Off the audio thread: finds what the game rumbles through (its modules and
 // gamepads can appear late), watches controllers come and go, and chooses the path:
 // DualSense over USB uses its audio haptics, everything else the rumble merge.
+void Controller::set_test_context(std::function<std::string()> context) {
+    std::lock_guard lock(mutex_);
+    test_context_ = std::move(context);
+}
+
+void Controller::testrec_tick(uint64_t tick) {
+    auto& hook = haptics::Hook::instance();
+    const uint64_t now = ::GetTickCount64();
+    if (tick % 2 == 0) {   // every 20 ms: average and peak of the left and right motors
+        const auto s = hook.snapshot();
+        const float v[6] = {s.game[0], s.game[1], s.music[0], s.music[1], s.out[0], s.out[1]};
+        for (int i = 0; i < 6; ++i) {
+            rec_.sum[i] += v[i];
+            rec_.peak[i] = std::max(rec_.peak[i], v[i]);
+        }
+        ++rec_.samples;
+    }
+    if (tick % 10 != 0) return;
+    const int driving = driving_state();
+    if (!rec_.last_write_ms) rec_.last_write_ms = now;
+    const char* reason = nullptr;
+    if (rec_.last_driving == 1 && driving == 0) reason = "menu-or-pause";
+    else if (rec_.last_driving == 0 && driving == 1) reason = "driving";
+    else if (driving == 1 && now - rec_.last_write_ms >= 10000) reason = "periodic";
+    rec_.last_driving = driving;
+    if (reason) testrec_write(reason);
+}
+
+void Controller::testrec_write(const char* reason) {
+    const auto s = haptics::Hook::instance().snapshot();
+    const uint64_t now = ::GetTickCount64();
+    std::function<std::string()> context;
+    {
+        std::lock_guard lock(mutex_);
+        context = test_context_;
+    }
+    const std::string ctx = context ? context() : std::string();
+    char levels[260];
+    const double n = rec_.samples > 0 ? rec_.samples : 1;
+    std::snprintf(levels, sizeof(levels),
+                  "game=%.2f/%.2f,%.2f/%.2f music=%.2f/%.2f,%.2f/%.2f merged=%.2f/%.2f,%.2f/%.2f",
+                  rec_.sum[0] / n, rec_.peak[0], rec_.sum[1] / n, rec_.peak[1],
+                  rec_.sum[2] / n, rec_.peak[2], rec_.sum[3] / n, rec_.peak[3],
+                  rec_.sum[4] / n, rec_.peak[4], rec_.sum[5] / n, rec_.peak[5]);
+    std::string line;
+    {
+        using jsonlite::escape;
+        std::lock_guard lock(mutex_);
+        const CarInfo* car = cars_.find(car_ordinal_);
+        const CameraView& view = camera_.current();
+        line = std::string("testrec: ") + reason + " " + ctx +
+               " controller=\"" + controller_.type + "\" conn=" + controller_.connection +
+               " hid=" + (controller_.ids.empty() ? "none" : controller_.ids) +
+               " xinputSlots=" + std::to_string(controller_.xinput_slots) +
+               " steam=" + (controller_.steam_running ? "1" : "0") +
+               " path=" + s.path + " haptics=" + s.state +
+               " gameApi=\"" + s.api + "\" calls/s=" + std::to_string(s.calls_per_second) +
+               " levels(avg/peak L,R)[" + levels + "]" +
+               " dataOutPkts/s=" + std::to_string(telemetry_.per_second(now)) +
+               " car=\"" + (car ? escape(car->display_name()) : std::string("unknown")) +
+               "\" ordinal=" + std::to_string(car_ordinal_) +
+               " cabin=" + cabin::spec(cabin_profile_locked()).id +
+               " camera=" + (engine_.exterior() ? "exterior" : "interior") + "/" + view.id +
+               " offsetMs=" + std::to_string(std::lround(s.offset_ms)) +
+               (s.feel_test ? " feelTest=1" : "");
+    }
+    log::info(line);
+    for (int i = 0; i < 6; ++i) { rec_.sum[i] = 0; rec_.peak[i] = 0; }
+    rec_.samples = 0;
+    rec_.last_write_ms = now;
+}
+
 void Controller::worker() {
     auto& hook = haptics::Hook::instance();
     uint64_t tick = 0, tries = 0;
     while (!stop_worker_.load(std::memory_order_relaxed)) {
+        testrec_tick(tick);
         if (tick++ % 200 == 0) {   // every 2 s
             if (!suppressed_) hook.scan();
             const haptics::ControllerInfo info = haptics::detect_controllers();

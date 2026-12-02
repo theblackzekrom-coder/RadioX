@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -54,6 +55,9 @@ public:
     // Loads the CarOrdinal table. Call it only for the game the table is for.
     void load_car_table(const std::filesystem::path& path);
 
+    // The test recorder's context ("build=... src=... play=... menu=..."), set once.
+    void set_test_context(std::function<std::string()> context);
+
     // Telemetry thread. ordinal <= 0 is ignored (menus).
     void set_car(int ordinal, int car_class, int cylinders);
     void telemetry(const DataOutPacket& packet);
@@ -84,6 +88,9 @@ public:
     // "Tap along": one tap now. Returns JSON with the tap count and, after eight, the result.
     std::string tap_along();
 
+    // Test recorder (called by the worker thread; public for the tests).
+    void testrec_tick(uint64_t tick);
+
 private:
     struct EmitterSetting {
         float freq_hz, q, threshold, decay_ms;
@@ -95,6 +102,9 @@ private:
     void apply_cabin_locked();
     cabin::Profile cabin_profile_locked(bool* automatic = nullptr) const;
     void worker();
+    // Test recorder: one "testrec:" log line every 10 s while driving and on each
+    // menu/pause transition. Logging only; worker thread.
+    void testrec_write(const char* reason);
     bool save_locked() const;
     void push_locked();
     void load_samples();
@@ -119,6 +129,14 @@ private:
     float road_ = 0;                      // smoothed road roughness 0..1
     float last_susp_[4] = {};
     std::thread worker_;
+    std::function<std::string()> test_context_;   // guarded by mutex_
+    struct Recorder {
+        double sum[6] = {};     // game L/R, music L/R, merged L/R
+        float peak[6] = {};
+        int samples = 0;
+        uint64_t last_write_ms = 0;
+        int last_driving = -2;
+    } rec_;
     std::atomic<bool> stop_worker_{false};
 
     mutable std::mutex mutex_;

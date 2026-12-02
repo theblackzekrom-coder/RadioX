@@ -6,6 +6,14 @@ Versions follow [semantic versioning](https://semver.org).
 
 ### Added
 
+- **Test recorder** (logging only, no behaviour change): while the game runs, one
+  `testrec:` line in `radiox.log` every 10 s while driving and on each menu/pause
+  transition: build, controller type, connection and VID:PID, haptics path, game rumble
+  API and calls per second, game/music/merged motor levels (average and peak), Data Out
+  packets per second, car, cabin profile, camera, source, playing, menu-playback setting
+  and haptics offset. Feel test start/stop, calibration results, safe mode changes and
+  feature faults are logged with the same prefix. Uses the normal log and its rotation.
+
 - **FH5's rumble API found and hooked.** FH5 imports only `XInputGetState` and
   `XInputGetCapabilities` from XInput 1.3 (no `XInputSetState`) and carries
   Windows.Gaming.Input class names, so it rumbles through `IGamepad::put_Vibration`.

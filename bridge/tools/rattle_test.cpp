@@ -1008,6 +1008,37 @@ void audio_chain_checks(const std::filesystem::path& table) {
 
 // Music keeps playing in menus by default; pausing is opt-in. Files written before
 // that change (with "pause" as the built-in default) are switched once.
+void testrecorder_checks() {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "rattle_test_testrec";
+    { std::error_code ec; fs::remove_all(dir, ec); }
+    fs::create_directories(dir);
+    bridge::log::init(dir / "radiox.log", "test");
+    {
+        bridge::rattle::Controller c(dir, false);
+        c.set_test_context([] { return std::string("build=1.0.0-test source=app playing=1 menuPlayback=play"); });
+        uint64_t tick = 0;
+        auto run = [&](int ticks) { for (int i = 0; i < ticks; ++i) c.testrec_tick(tick++); };
+        c.telemetry(packet(true, 247));
+        run(11);                       // first tick after driving began: nothing yet for the same state
+        c.telemetry(packet(false, 247));
+        run(20);                       // menu or pause transition
+        c.telemetry(packet(true, 247));
+        run(20);                       // back to driving
+    }
+    bridge::log::shutdown();
+    std::ifstream in(dir / "radiox.log");
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    check(text.find("testrec: menu-or-pause build=1.0.0-test source=app playing=1 menuPlayback=play") != std::string::npos,
+          "recorder: a line is written on the menu/pause transition with the context");
+    check(text.find("testrec: driving") != std::string::npos, "recorder: a line is written when driving resumes");
+    for (const char* key : {"controller=", "conn=", "hid=", "path=", "gameApi=", "calls/s=", "levels(avg/peak L,R)[game=",
+                            "dataOutPkts/s=", "car=", "cabin=", "camera=", "offsetMs="}) {
+        check(text.find(key) != std::string::npos, std::string("recorder: the line has ") + key);
+    }
+    { std::error_code ec; fs::remove_all(dir, ec); }
+}
+
 void menu_playback_checks() {
     bridge::PlaybackOptions fresh;
     check(fresh.menu_playback == "play", "menu music: the default is to keep playing");
@@ -1064,6 +1095,7 @@ void menu_playback_checks() {
 }
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // keep the output up to a crash
     if (argc < 2) {
         std::printf("usage: rattle_test <cars.json> [output-folder]\n");
         return 2;
@@ -1079,6 +1111,7 @@ int main(int argc, char** argv) {
     camera_checks();
     audio_chain_checks(table);
     menu_playback_checks();
+    testrecorder_checks();
     chord_checks();
     transport_checks();
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "ALL PASSED", g_failures);

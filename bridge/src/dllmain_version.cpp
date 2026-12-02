@@ -543,6 +543,12 @@ DWORD WINAPI init_thread_proc(LPVOID) {
         radio_source.resume_last_station_async();
     }
     sources.publish_source_states();
+    // The test recorder's per-line context (logging only).
+    rattle.set_test_context([&options, &sources]() {
+        return std::string("build=") + SR_VERSION + " source=" + sources.active_source_id() +
+               " playing=" + (sources.is_playing() ? "1" : "0") +
+               " menuPlayback=" + options.snapshot().menu_playback;
+    });
     fmod_inject.set_menu_playback_controls(
         [&options, &sources]() {
             if (sources.active_source_id() == "radio") return false;

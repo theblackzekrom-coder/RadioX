@@ -120,6 +120,13 @@ public:
     int beat_in_block(uint64_t block_start_us, size_t frames, float rate);
 
     std::string status_json() const;
+    // The numbers the test recorder logs (read only).
+    struct Snapshot {
+        const char* api; int calls_per_second; const char* state; const char* path;
+        float game[4], music[4], out[4]; float offset_ms; float last_calibration_ms;
+        bool feel_test, safe, faulted;
+    };
+    Snapshot snapshot() const;
     std::vector<Sample> recent_samples(size_t count) const;
 
     // Tests only.

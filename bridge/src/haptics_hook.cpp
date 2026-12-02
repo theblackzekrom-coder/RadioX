@@ -106,8 +106,9 @@ void Hook::push(const Features& f, uint64_t t_us) {
 }
 
 void Hook::set_safe_mode(bool on) {
-    safe_.store(on, std::memory_order_relaxed);
+    const bool was = safe_.exchange(on, std::memory_order_relaxed);
     if (on) restore();
+    if (was != on && g_haptics_logger) g_haptics_logger(on ? "testrec: event=safe-mode on" : "testrec: event=safe-mode off");
 }
 
 int Hook::scan() {
@@ -163,6 +164,11 @@ void Hook::fault(const char* why) {
     std::snprintf(fault_, sizeof(fault_), "%s", why);
     faulted_.store(true);
     restore();  // the game's own rumble path, untouched
+    if (g_haptics_logger) {
+        char line[200];
+        std::snprintf(line, sizeof(line), "testrec: event=feature-fault feature=haptics why=\"%.120s\"", why);
+        g_haptics_logger(line);
+    }
 }
 
 void Hook::log_sample(const Sample& s) {
@@ -252,9 +258,12 @@ void Hook::start_feel_test(uint64_t now_us) {
     last_calibration_.store(-999.0f);
     next_beat_us_.store(t + 300'000ull);
     feel_start_us_.store(t | 1);
+    if (g_haptics_logger) g_haptics_logger("testrec: event=feel-test start");
 }
 
-void Hook::stop_feel_test() { feel_start_us_.store(0); }
+void Hook::stop_feel_test() {
+    if (feel_start_us_.exchange(0) && g_haptics_logger) g_haptics_logger("testrec: event=feel-test stop");
+}
 
 bool Hook::feel_test_running(uint64_t now_us) const {
     const uint64_t s = feel_start_us_.load(std::memory_order_relaxed);
@@ -294,8 +303,14 @@ int Hook::add_tap(double now_ms, std::string& result) {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "delay %.0f ms, offset %.0f ms saved", delay, offset);
         result = buf;
+        if (g_haptics_logger) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "testrec: event=calibration tap-along delayMs=%.0f offsetMs=%.0f", delay, offset);
+            g_haptics_logger(line);
+        }
     } else {
         result = "the taps were too uneven; try again";
+        if (g_haptics_logger) g_haptics_logger("testrec: event=calibration tap-along rejected (taps too uneven)");
     }
     tap_count_ = 0;
     return 8;
@@ -309,6 +324,25 @@ std::vector<Sample> Hook::recent_samples(size_t count) const {
     count = std::min({count, kLog, h});
     for (size_t i = h - count; i < h; ++i) out.push_back(log_[i % kLog]);
     return out;
+}
+
+Hook::Snapshot Hook::snapshot() const {
+    Snapshot s{};
+    const uint64_t t = qpc_us();
+    const bool audio = path() == Path::DualSenseAudio;
+    s.api = calls_[1].total() ? "Windows.Gaming.Input" : calls_[0].total() ? "XInput" : "none seen yet";
+    s.calls_per_second = calls_[0].per_second(t) + calls_[1].per_second(t);
+    s.state = faulted_.load() ? "fault" : safe_.load() ? "safe" : !settings_.enabled.load() ? "off" : "on";
+    s.path = audio ? "dualsense-audio" : "rumble";
+    for (int i = 0; i < 4; ++i) {
+        s.game[i] = game_[i].load(); s.music[i] = music_[i].load(); s.out[i] = out_[i].load();
+    }
+    s.offset_ms = (audio ? settings_.offset_audio_ms : settings_.offset_rumble_ms).load();
+    s.last_calibration_ms = last_calibration_.load();
+    s.feel_test = feel_test_running(t);
+    s.safe = safe_.load();
+    s.faulted = faulted_.load();
+    return s;
 }
 
 std::string Hook::status_json() const {
